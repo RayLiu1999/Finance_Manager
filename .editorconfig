@@ -1,0 +1,22 @@
+# EditorConfig 配置文件，用於橫跨不同編輯器與 IDE 統一編碼風格
+# 官網：https://editorconfig.org
+
+root = true
+
+# 對於所有檔案的預設設定
+[*]
+indent_style = space          # 使用空格進行縮排
+indent_size = 2               # 縮排大小為 2 個空格
+charset = utf-8               # 使用 UTF-8 編碼
+trim_trailing_whitespace = true  # 自動刪除行尾空白
+insert_final_newline = true     # 檔案末尾強制插入換行
+end_of_line = lf              # 強制使用 Unix 風格換行符 (LF)
+
+# Go 語言特定設定（遵循 Go 官方風格指南）
+[*.go]
+indent_style = tab            # Go 強制使用 Tab 縮排
+indent_size = 4               # 顯示寬度建議為 4
+
+# Makefile 特定設定
+[Makefile]
+indent_style = tab            # Makefile 語法強制要求指令前方必須是 Tab

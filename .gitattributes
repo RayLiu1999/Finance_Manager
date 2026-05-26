@@ -1,0 +1,12 @@
+# Force stable line endings for all text files
+* text=auto eol=lf
+
+# Explicitly set line endings for some file types
+*.go text eol=lf
+*.vue text eol=lf
+*.ts text eol=lf
+*.js text eol=lf
+*.json text eol=lf
+*.sql text eol=lf
+*.md text eol=lf
+Makefile text eol=lf
