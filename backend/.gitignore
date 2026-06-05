@@ -1,0 +1,38 @@
+# .NET Build output
+[Bb]in/
+[Oo]bj/
+[Pp]ublish/
+
+# .NET Build artifacts
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.pdb
+*.orig
+
+# Visual Studio / Rider user-specific files
+*.rsuser
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# EF Core Migrations snapshot (Optional: uncomment to exclude from git)
+# **/Migrations/
+
+# appsettings.Development.json 包含本機連線字串，不進版控
+src/PFM.API/appsettings.Development.json
+
+# Database files
+*.db
+*.db-shm
+*.db-wal
+
+# Logs
+*.log
+
+# Windows metadata
+[Th]umbs.db
+[Ll]inkinfo.txt

@@ -26,8 +26,8 @@
 系統採用 **Clean Architecture + DDD** 的綜合體，確保業務邏輯的穩定性與擴展性。
 
 - **Frontend**: Vue 3 (Composition API) + Pinia + Vite + ECharts + UnoCSS
-- **Backend**: Go + Gin + sqlc + golang-migrate
-- **Database**: PostgreSQL 16
+- **Backend**: C# .NET 10 + ASP.NET Core Minimal API + Clean Architecture + DDD + CQRS
+- **Database**: PostgreSQL 18
 - **Infra**: Docker Compose
 
 詳情請參閱 [系統架構書](./docs/ARCHITECTURE.md)。

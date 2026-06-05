@@ -12,22 +12,11 @@
 .env.test.local
 .env.production.local
 
-# Dependencies
+# Frontend dependencies & build
 node_modules/
-/backend/vendor/
-go.sum
-
-# Build artifacts
 dist/
-/backend/server
-/backend/backend
-*.exe
-*.exe~
-*.dll
-*.so
-*.dylib
 
-# Database
+# Database volumes
 /pgdata/
 
 # Logs
@@ -35,6 +24,3 @@ dist/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-
-# SQLC Generated code (Optional to ignore, but we usually keep it for builds)
-# !backend/internal/db/*.go

@@ -22,97 +22,115 @@
 
 | 層級 | 技術 | 版本 |
 |---|---|---|
-| Frontend | Vue 3 + Vite + TypeScript | Vue 3.5 / Vite 6 / TS 5.5 |
+| Frontend | Vue 3 + Vite + TypeScript | Vue 3.5 / Vite 6 / TS 5.8 |
 | State | Pinia | 2.x |
 | HTTP Client | axios + openapi-typescript-codegen | latest |
 | Charts | Apache ECharts + vue-echarts | 5.x |
 | CSS | UnoCSS (Tailwind-compatible) | latest |
-| Backend | Go + Gin | Go 1.23 / Gin 1.10 |
-| SQL Generator | sqlc | 1.27 |
-| Migrations | golang-migrate | 4.x |
-| Logging | Go slog (標準庫) | - |
-| Database | PostgreSQL | 16 |
+| Backend | **C# + ASP.NET Core Minimal API** | **.NET 10** |
+| Architecture | **Clean Architecture + DDD + CQRS** | - |
+| Mediator / AOP | **MediatR** Pipeline Behaviors | 12.x |
+| ORM | **Entity Framework Core** + Npgsql | EF Core 10 |
+| DI Decorator | **Scrutor** | latest |
+| Validation | **FluentValidation** | 11.x |
+| Resilience | **Polly** | 8.x |
+| Logging | **Serilog** | latest |
+| Database | PostgreSQL | 17 |
 | Dev Infra | Docker Compose | - |
 
 ---
 
-## 三、目錄結構（已規劃，部分尚未建立）
+## 三、後端架構總覽（Clean Architecture）
 
 ```
-Personal_Finance_Manager/
-├── CLAUDE.md                       # 本文件
-├── docker-compose.yml              # 本地開發環境
-├── .env.example                    # 環境變數範本
+外層只能依賴內層，Domain 層零 NuGet 依賴
+
+API (Presentation)
+  └── Application (Use Cases / CQRS)
+        └── Domain (Entities / Value Objects / DomainEvents)
+Infrastructure (EF Core / HTTP Providers)
+  └── implements Application interfaces
+```
+
+### 解決方案結構
+
+```
+backend/                               # C# .NET 後端根目錄
+├── PFM.slnx
+├── src/
+│   ├── PFM.Domain/                    # 零依賴，純業務模型
+│   │   ├── Aggregates/                # Aggregate Roots
+│   │   │   ├── Trade/
+│   │   │   │   ├── Trade.cs           # Aggregate Root
+│   │   │   │   ├── TradeId.cs         # Strongly-Typed ID
+│   │   │   │   └── Events/
+│   │   │   │       └── TradePlacedDomainEvent.cs
+│   │   │   └── Portfolio/
+│   │   │       └── Portfolio.cs
+│   │   ├── ValueObjects/              # 不可變值物件
+│   │   │   ├── Money.cs
+│   │   │   ├── StockSymbol.cs
+│   │   │   └── Quantity.cs
+│   │   ├── Repositories/              # Repository interfaces（Ports）
+│   │   │   ├── ITradeRepository.cs
+│   │   │   └── IUnitOfWork.cs
+│   │   └── Common/
+│   │       ├── AggregateRoot.cs       # 基底類別
+│   │       ├── Entity.cs
+│   │       └── IDomainEvent.cs
+│   │
+│   ├── PFM.Application/               # Use Cases，依賴 Domain interfaces
+│   │   ├── Trades/
+│   │   │   ├── Commands/
+│   │   │   │   └── PlaceTrade/
+│   │   │   │       ├── PlaceTradeCommand.cs
+│   │   │   │       ├── PlaceTradeCommandHandler.cs
+│   │   │   │       └── PlaceTradeCommandValidator.cs
+│   │   │   └── Queries/
+│   │   │       └── GetTrades/
+│   │   │           ├── GetTradesQuery.cs
+│   │   │           └── GetTradesQueryHandler.cs
+│   │   ├── Portfolio/
+│   │   ├── Backtest/
+│   │   ├── Common/
+│   │   │   ├── Behaviors/             # MediatR Pipeline (AOP)
+│   │   │   │   ├── LoggingBehavior.cs
+│   │   │   │   ├── ValidationBehavior.cs
+│   │   │   │   ├── TransactionBehavior.cs
+│   │   │   │   └── PerformanceBehavior.cs
+│   │   │   └── Result.cs              # Result<T> pattern
+│   │   └── Abstractions/
+│   │       └── IPriceProvider.cs      # Port interface
+│   │
+│   ├── PFM.Infrastructure/            # Adapters，實作 Application interfaces
+│   │   ├── Persistence/
+│   │   │   ├── PfmDbContext.cs        # EF Core DbContext
+│   │   │   ├── Configurations/        # IEntityTypeConfiguration<T>
+│   │   │   ├── Repositories/          # ITradeRepository 實作 + Scrutor 裝飾
+│   │   │   └── Migrations/            # EF Core migrations
+│   │   └── Providers/
+│   │       ├── TwseProvider.cs        # 台股歷史 K 線
+│   │       ├── FinMindProvider.cs     # FinMind API
+│   │       └── FugleProvider.cs       # 即時報價 Phase 3
+│   │
+│   └── PFM.API/                       # ASP.NET Core Minimal API
+│       ├── Endpoints/
+│       │   ├── TradesEndpoints.cs
+│       │   ├── PortfolioEndpoints.cs
+│       │   └── BacktestEndpoints.cs
+│       └── Program.cs
 │
-├── backend/                        # Go 後端
-│   ├── cmd/
-│   │   └── server/
-│   │       └── main.go             # 程式進入點
-│   ├── internal/
-│   │   ├── api/                    # HTTP handlers (Gin)
-│   │   │   ├── assets.go
-│   │   │   ├── trades.go
-│   │   │   ├── portfolio.go
-│   │   │   ├── cashflow.go
-│   │   │   ├── goals.go
-│   │   │   └── backtest.go
-│   │   ├── domain/                 # 核心業務邏輯（不依賴任何框架）
-│   │   │   ├── pnl.go              # 損益計算
-│   │   │   ├── backtest.go         # 回測引擎
-│   │   │   └── strategy/           # 策略實作
-│   │   │       ├── interface.go    # Strategy interface
-│   │   │       ├── ma_cross.go     # MA 交叉
-│   │   │       └── rsi.go          # RSI 策略
-│   │   ├── provider/               # 外部資料來源
-│   │   │   ├── interface.go        # PriceProvider interface
-│   │   │   ├── twse.go             # 台股歷史 TWSE
-│   │   │   ├── finmind.go          # FinMind API
-│   │   │   └── fugle.go            # Fugle 即時 (Phase 3)
-│   │   └── db/
-│   │       ├── migrations/         # golang-migrate SQL 檔案
-│   │       │   ├── 000001_init_schema.up.sql
-│   │       │   └── 000001_init_schema.down.sql
-│   │       └── queries/            # sqlc SQL 查詢
-│   │           ├── assets.sql
-│   │           ├── trades.sql
-│   │           ├── portfolio.sql
-│   │           └── price_history.sql
-│   ├── sqlc.yaml                   # sqlc 設定
-│   ├── go.mod
-│   └── go.sum
-│
-├── frontend/                       # Vue 3 前端
-│   ├── src/
-│   │   ├── main.ts
-│   │   ├── App.vue
-│   │   ├── router/
-│   │   │   └── index.ts
-│   │   ├── stores/                 # Pinia stores
-│   │   │   ├── portfolio.ts
-│   │   │   ├── assets.ts
-│   │   │   └── cashflow.ts
-│   │   ├── composables/            # 可複用邏輯
-│   │   │   ├── usePortfolio.ts
-│   │   │   └── useChartOptions.ts
-│   │   ├── api/                    # API client (axios)
-│   │   │   ├── client.ts           # axios instance + interceptors
-│   │   │   └── types.ts            # 後端對應 TypeScript 型別
-│   │   ├── views/                  # 路由頁面
-│   │   │   ├── Dashboard.vue
-│   │   │   ├── Portfolio.vue
-│   │   │   ├── Trades.vue
-│   │   │   ├── Cashflow.vue
-│   │   │   └── Backtest.vue
-│   │   └── components/             # 可複用元件
-│   │       ├── charts/
-│   │       ├── forms/
-│   │       └── common/
-│   ├── vite.config.ts
-│   ├── tsconfig.json
-│   └── package.json
-│
-└── docs/
-    └── SPEC.md                     # 原始規格文件
+└── tests/
+    ├── PFM.Domain.Tests/
+    ├── PFM.Application.Tests/
+    └── PFM.Architecture.Tests/        # ArchUnitNET 架構守衛
+
+frontend/                              # Vue 3（不變）
+└── src/
+    ├── api/types.ts
+    ├── stores/
+    ├── views/
+    └── components/
 ```
 
 ---
@@ -181,59 +199,99 @@ GET    /api/v1/portfolio/twr            # 時間加權報酬
 
 ---
 
-## 六、Go 開發慣例
+## 六、C# 後端開發慣例
 
-### 錯誤處理
-```go
-// ✅ 使用 %w 包裝錯誤，保留 stack
-if err != nil {
-    return fmt.Errorf("db.GetTrade: %w", err)
-}
-
-// ❌ 不要用 errors.New 包裝已有 context 的錯誤
-return errors.New("failed to get trade: " + err.Error())
+### 層次職責（嚴格遵守）
+```
+API Endpoint → MediatR.Send() → Pipeline Behaviors → Handler
+                                                         ↓
+                                              Domain Aggregate
+                                                         ↓
+                                              Repository (EF Core)
 ```
 
-### Context 傳遞
-```go
-// ✅ 所有 DB 操作、外部 HTTP 呼叫必須傳 ctx
-func (s *TradeService) GetByID(ctx context.Context, id int64) (*Trade, error)
+### CQRS 標準模板
+```csharp
+// Command（會改變狀態）
+public record PlaceTradeCommand(
+    string Symbol, string Market,
+    decimal Price, decimal Quantity,
+    string TradeType
+) : ICommand<TradeDto>;
 
-// ❌ 不要在 struct 中儲存 context
-type TradeService struct { ctx context.Context } // 絕對禁止
+// Handler
+public sealed class PlaceTradeCommandHandler
+    : IRequestHandler<PlaceTradeCommand, Result<TradeDto>>
+{
+    public async Task<Result<TradeDto>> Handle(PlaceTradeCommand cmd, CancellationToken ct)
+    {
+        // 1. 建立 Domain Aggregate（業務邏輯在這裡）
+        var trade = Trade.Place(
+            StockSymbol.Create(cmd.Symbol),
+            Money.Create(cmd.Price),
+            Quantity.Create(cmd.Quantity),
+            TradeType.From(cmd.TradeType)
+        );
+        _repo.Add(trade);
+        await _uow.SaveChangesAsync(ct);
+        return Result.Success(TradeDto.From(trade));
+    }
+}
+```
+
+### Result Pattern（跨層不用 Exception）
+```csharp
+// ✅ Application 層回傳 Result<T>
+return Result.Success(dto);
+return Result.Failure<TradeDto>(TradeErrors.NotFound(id));
+
+// ❌ 不要在業務邏輯裡用 throw 控制流程
+throw new NotFoundException("Trade not found");
+```
+
+### Domain Aggregate 規則
+```csharp
+// ✅ 狀態只能透過 Domain Method 改變
+public sealed class Trade : AggregateRoot<TradeId>
+{
+    private Trade() { }  // EF Core 用的私有建構式
+
+    public static Trade Place(StockSymbol symbol, Money price, ...)
+    {
+        var trade = new Trade { ... };
+        trade.RaiseDomainEvent(new TradePlacedEvent(trade.Id));
+        return trade;
+    }
+}
+
+// ❌ 不要讓外部直接設定屬性
+trade.Price = 100;  // 禁止
+```
+
+### Minimal API Endpoint 結構
+```csharp
+public static class TradesEndpoints
+{
+    public static void MapTrades(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/api/v1/trades").WithTags("Trades");
+
+        g.MapPost("/", async (PlaceTradeCommand cmd, ISender sender, CancellationToken ct) =>
+        {
+            var result = await sender.Send(cmd, ct);
+            return result.IsSuccess
+                ? Results.Created($"/api/v1/trades/{result.Value!.Id}", result.Value)
+                : result.Error.ToHttpResult();
+        }).WithName("PlaceTrade");
+    }
+}
 ```
 
 ### 日誌
-```go
-// 使用 slog，structured logging
-slog.InfoContext(ctx, "trade created", "trade_id", trade.ID, "symbol", trade.Symbol)
-slog.ErrorContext(ctx, "db query failed", "err", err, "query", "GetTrade")
-```
-
-### Handler 結構
-```go
-func (h *Handler) CreateTrade(c *gin.Context) {
-    var req CreateTradeRequest
-    if err := c.ShouldBindJSON(&req); err != nil {
-        c.JSON(http.StatusBadRequest, errorResponse(err))
-        return
-    }
-    // 呼叫 service layer，不要在 handler 寫業務邏輯
-    trade, err := h.service.Create(c.Request.Context(), req)
-    if err != nil {
-        handleServiceError(c, err)
-        return
-    }
-    c.JSON(http.StatusCreated, gin.H{"data": trade})
-}
-```
-
-### 依賴注入
-```go
-// 透過 interface 注入，方便測試 mock
-type PriceProvider interface {
-    GetHistory(ctx context.Context, symbol string, from, to time.Time) ([]OHLCV, error)
-}
+```csharp
+// 使用 Serilog，structured logging
+_logger.LogInformation("Trade placed {TradeId} {Symbol}", trade.Id, trade.Symbol);
+_logger.LogWarning("Slow query {QueryName} took {ElapsedMs}ms", queryName, elapsed);
 ```
 
 ---
@@ -286,27 +344,37 @@ export const usePortfolioStore = defineStore('portfolio', () => {
 
 ---
 
-## 八、PostgreSQL 慣例
+## 八、PostgreSQL 慣例（EF Core 管理）
 
-### 命名規則
-- Table：複數小寫 snake_case（`trades`, `price_history`）
-- Column：單數小寫 snake_case（`trade_date`, `avg_cost`）
+### 命名規則（資料庫層）
+- Table：複數小寫 snake_case（`trades`, `price_history`）— EF Core `ToTable("trades")` 設定
+- Column：單數小寫 snake_case（`trade_date`, `avg_cost`）— EF Core `HasColumnName()` 設定
 - Index：`idx_{table}_{column(s)}`（`idx_trades_symbol_date`）
 - Constraint：`{table}_{column}_key` 或 `{table}_{column}_fk`
 
 ### 必守規則
-- 時間戳記一律用 `TIMESTAMPTZ`，**絕對不用 `TIMESTAMP`**
-- PK 一律用 `BIGSERIAL`
-- 金額用 `NUMERIC(15,2)`，價格用 `NUMERIC(12,4)` 或 `NUMERIC(15,4)`
+- 時間戳記一律用 `TIMESTAMPTZ`，**絕對不用 `TIMESTAMP`**（EF Core：`HasColumnType("timestamptz")`）
+- PK 一律用 `BIGSERIAL`（EF Core：`UseIdentityAlwaysColumn()`）
+- 金額用 `NUMERIC(15,2)`，價格用 `NUMERIC(15,4)`（EF Core：`HasPrecision(15, 2)`）
 - `(symbol, market, date)` 組合必須有 UNIQUE INDEX（price_history）
-- Migration 檔案命名：`{6位數序號}_{動詞}_{描述}.up.sql` / `.down.sql`
+- Migration 用 `dotnet ef migrations add` 產生，**不手寫 SQL**
 
-### sqlc 查詢檔案慣例
-```sql
--- name: CreateTrade :one
--- name: GetTradeByID :one
--- name: ListTradesBySymbol :many
--- name: UpdatePortfolioAvgCost :exec
+### EF Core Entity Configuration
+```csharp
+// PFM.Infrastructure/Persistence/Configurations/TradeConfiguration.cs
+public class TradeConfiguration : IEntityTypeConfiguration<Trade>
+{
+    public void Configure(EntityTypeBuilder<Trade> builder)
+    {
+        builder.ToTable("trades");
+        builder.HasKey(t => t.Id);
+        builder.Property(t => t.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+        builder.Property(t => t.Symbol).HasColumnName("symbol").HasMaxLength(20).IsRequired();
+        builder.Property(t => t.Price).HasColumnName("price").HasPrecision(15, 4).IsRequired();
+        builder.Property(t => t.CreatedAt).HasColumnName("created_at").HasColumnType("timestamptz");
+        builder.HasIndex(t => new { t.Symbol, t.Market }).HasDatabaseName("idx_trades_symbol_market");
+    }
+}
 ```
 
 ---
@@ -314,18 +382,16 @@ export const usePortfolioStore = defineStore('portfolio', () => {
 ## 九、常用指令
 
 ```bash
-# 後端開發
-cd backend
-go run cmd/server/main.go          # 啟動開發伺服器
-go test ./...                       # 執行所有測試
-go test ./internal/domain/... -v   # 執行 domain 測試（詳細）
-sqlc generate                       # 從 SQL 產生 Go code
+# 後端開發（.NET）
+cd backend/src/PFM.API
+dotnet run                          # 啟動開發伺服器
+dotnet test                         # 執行所有測試
+dotnet test --filter "Category=Unit" # 只跑 Unit Tests
 
-# 資料庫 Migration
-migrate -path internal/db/migrations \
-        -database "postgres://..." \
-        up                          # 套用 migration
-migrate ... down 1                  # 回滾一步
+# EF Core Migration（在 backend/src/PFM.API 目錄下執行）
+dotnet ef migrations add InitSchema --project ../PFM.Infrastructure --startup-project .
+dotnet ef database update           # 套用 migration
+dotnet ef migrations remove         # 移除最後一個 migration
 
 # 前端開發
 cd frontend
@@ -343,10 +409,11 @@ docker compose logs -f backend      # 看後端 log
 
 ## 十、禁止事項
 
-1. **禁止在 handler 層寫業務邏輯**，請放進 `domain/`
-2. **禁止在 domain 層 import gin**，domain 必須與框架無關
-3. **禁止直接在 provider 裡寫業務邏輯**，provider 只負責取資料
-4. **禁止回傳原始 DB error 給前端**，一律包裝成業務錯誤碼
-5. **禁止用 `SELECT *`**，sqlc 查詢必須明確列出欄位
+1. **禁止在 Endpoint 寫業務邏輯**，Endpoint 只呼叫 `sender.Send()`
+2. **禁止在 Domain 層 import 任何 NuGet 套件**，Domain 零依賴
+3. **禁止在 Handler 直接操作 DbContext**，必須透過 Repository interface
+4. **禁止回傳原始 DB exception 給前端**，一律包裝成 Result Error
+5. **禁止使用 EF Core lazy loading**，一律 explicit include
 6. **禁止在 Vue 元件中直接呼叫 axios**，必須透過 store 或 composable
 7. **禁止在 git 中提交真實 API key**，一律用 `.env` + `.gitignore`
+8. **禁止 Domain 層 throw Exception 控制流程**，使用 Result Pattern
