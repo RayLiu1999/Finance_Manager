@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PFM.API/PFM.API.csproj" />
+    <Project Path="src/PFM.Application/PFM.Application.csproj" />
+    <Project Path="src/PFM.Domain/PFM.Domain.csproj" />
+    <Project Path="src/PFM.Infrastructure/PFM.Infrastructure.csproj" />
+  </Folder>
+</Solution>
