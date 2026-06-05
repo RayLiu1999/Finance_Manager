@@ -6,7 +6,7 @@
 
 ## 技術架構 · 資料庫 Schema · 開發路線圖
 
-Vue 3 · Go · PostgreSQL 
+Vue 3 · C# .NET 10 · PostgreSQL 18 
 
 ---
 
@@ -17,10 +17,10 @@ Vue 3 · Go · PostgreSQL
 | **前端** | Vue 3 + Vite + TypeScript | SPA，ECharts 做圖表（內建 K 線圖） 
 
  |
-| **後端** | Go (Gin router) | REST API，goroutine 處理並發資料 
+| **後端** | C# .NET 10 (ASP.NET Core Minimal API) | Clean Architecture + DDD + CQRS + MediatR 
 
  |
-| **資料庫** | PostgreSQL | 主要資料儲存，含歷史 K 線 
+| **資料庫** | PostgreSQL 18 | 主要資料儲存，含歷史 K 線 
 
  |
 | **即時報價 (Phase 3)** | Fugle WebSocket | 未實現損益用 
@@ -31,44 +31,78 @@ Vue 3 · Go · PostgreSQL
  |
 
 > **架構特點：**
-> * Go 編譯成單一 binary，部署直接丟主機執行，不需管 runtime 版本 。
-> * 後端 interface 設計讓台股 / 美股 / 加密貨幣資料來源可獨立替換 。
+> * C# Clean Architecture（Domain / Application / Infrastructure / API）四層嚴格單向依賴，Domain 層零 NuGet 依賴。
+> * `IPriceProvider` interface 讓台股 / 美股 / 加密貨幣資料來源可獨立替換，Domain 層邏輯完全不用改。
 > 
 > 
 
 ---
 
-## 2. Go 後端專案結構
+## 2. C# 後端專案結構（Clean Architecture）
 
 ```text
-finance-system/
-├── cmd/server/main.go          # 程式進入點
-├── internal/
-│   ├── api/                    # HTTP handlers (Gin)
-│   │   ├── assets.go
-│   │   ├── trades.go
-│   │   ├── portfolio.go
-│   │   └── backtest.go
-│   ├── domain/                 # 核心業務邏輯
-│   │   ├── pnl.go              # 損益計算
-│   │   ├── backtest.go         # 回測引擎
-│   │   └── strategy/           # 各種策略
-│   │       ├── ma_cross.go
-│   │       └── rsi.go
-│   ├── provider/               # 資料來源 interface
-│   │   ├── interface.go        # PriceProvider interface
-│   │   ├── twse.go             # 台股歷史
-│   │   ├── finmind.go          # 基本面 / 籌碼
-│   │   └── fugle.go            # 即時報價 (Phase 3)
-│   └── db/                     # PostgreSQL 操作
-│       ├── migrations/
-│       └── queries/
-└── frontend/                   # Vue 3 前端
-
+PFM.sln
+├── src/
+│   ├── PFM.Domain/                    # 零 NuGet 依賴，純業務模型
+│   │   ├── Aggregates/                # Aggregate Roots
+│   │   │   ├── Trade/
+│   │   │   │   ├── Trade.cs           # Aggregate Root（工廠方法 + 行為方法）
+│   │   │   │   ├── TradeId.cs         # Strongly-Typed ID
+│   │   │   │   └── Events/
+│   │   │   │       └── TradePlacedDomainEvent.cs
+│   │   │   └── Portfolio/
+│   │   │       └── Portfolio.cs
+│   │   ├── ValueObjects/              # 不可變值物件
+│   │   │   ├── Money.cs
+│   │   │   ├── StockSymbol.cs
+│   │   │   └── Quantity.cs
+│   │   ├── Repositories/              # Repository interfaces（Ports）
+│   │   │   ├── ITradeRepository.cs
+│   │   │   └── IUnitOfWork.cs
+│   │   └── Common/
+│   │       ├── AggregateRoot.cs
+│   │       ├── Entity.cs
+│   │       └── IDomainEvent.cs
+│   │
+│   ├── PFM.Application/               # Use Cases，依賴 Domain interfaces
+│   │   ├── Trades/
+│   │   │   ├── Commands/PlaceTrade/
+│   │   │   └── Queries/GetTrades/
+│   │   ├── Portfolio/
+│   │   ├── Backtest/
+│   │   ├── Common/
+│   │   │   ├── Behaviors/             # MediatR Pipeline（AOP）
+│   │   │   └── Result.cs              # Result<T> pattern
+│   │   └── Abstractions/
+│   │       └── IPriceProvider.cs      # Port interface
+│   │
+│   ├── PFM.Infrastructure/            # Adapters，實作 Application interfaces
+│   │   ├── Persistence/
+│   │   │   ├── PfmDbContext.cs        # EF Core 10 DbContext
+│   │   │   ├── Configurations/        # IEntityTypeConfiguration<T>
+│   │   │   ├── Repositories/          # 實作 + Scrutor Decorator
+│   │   │   └── Migrations/            # EF Core migrations
+│   │   └── Providers/
+│   │       ├── TwseProvider.cs        # 台股歷史 K 線
+│   │       ├── FinMindProvider.cs     # FinMind API
+│   │       └── FugleProvider.cs       # 即時報價（Phase 3）
+│   │
+│   └── PFM.API/                       # ASP.NET Core Minimal API
+│       ├── Endpoints/
+│       │   ├── TradesEndpoints.cs
+│       │   ├── PortfolioEndpoints.cs
+│       │   └── BacktestEndpoints.cs
+│       └── Program.cs
+│
+├── tests/
+│   ├── PFM.Domain.Tests/
+│   ├── PFM.Application.Tests/
+│   └── PFM.Architecture.Tests/        # ArchUnitNET 架構守衛
+│
+└── frontend/                          # Vue 3 前端
 ```
 
-* 
-`provider/interface.go` 定義 `PriceProvider` interface，未來加美股 (Polygon.io) 只需新增一個檔案，domain 層邏輯完全不用改 。
+* `IPriceProvider` interface 定義於 `PFM.Application/Abstractions/`，未來加美股（Polygon.io）只需新增一個 Infrastructure Provider，domain 層邏輯完全不用改。
 
 
 

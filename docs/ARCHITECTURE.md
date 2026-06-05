@@ -1,8 +1,8 @@
 # 個人財務觀測系統 — 系統架構書
 
-> **文件版本**：v1.0  
+> **文件版本**：v2.0  
 > **對應階段**：Phase 1–3 完整規劃  
-> **技術棧**：Vue 3.5 / Go 1.23 / PostgreSQL 16  
+> **技術棧**：Vue 3.5 / C# .NET 10 / PostgreSQL 18  
 > **相關文件**：[SPEC.md](./SPEC.md)（需求規格）、[../CLAUDE.md](../CLAUDE.md)（AI 工作指引）
 
 ---
@@ -32,15 +32,15 @@ graph TB
         UI[Vue 3 + Pinia]
     end
 
-    subgraph Backend["後端服務 (Go Binary)"]
-        GIN[Gin Router]
-        API[API Handlers]
-        DOM[Domain Layer]
-        PRV[Provider Layer]
+    subgraph Backend[".NET API (ASP.NET Core Minimal API)"]
+        EP[Endpoints / MediatR]
+        APP[Application / CQRS Handlers]
+        DOM[Domain / Aggregates + Value Objects]
+        INF[Infrastructure / EF Core + Providers]
     end
 
     subgraph Storage["資料層"]
-        PG[(PostgreSQL 16)]
+        PG[(PostgreSQL 18)]
     end
 
     subgraph External["外部資料來源"]
@@ -50,14 +50,14 @@ graph TB
         POLY[Polygon.io<br/>美股 Phase 3]
     end
 
-    UI -->|REST JSON /api/v1| GIN
-    GIN --> API --> DOM
-    DOM --> PRV
-    PRV -->|sqlc| PG
-    PRV -.->|HTTP| TWSE
-    PRV -.->|HTTP| FM
-    PRV -.->|WebSocket| FG
-    PRV -.->|HTTP| POLY
+    UI -->|REST JSON /api/v1| EP
+    EP --> APP --> DOM
+    APP --> INF
+    INF -->|EF Core| PG
+    INF -.->|HttpClient + Polly| TWSE
+    INF -.->|HttpClient + Polly| FM
+    INF -.->|WebSocket| FG
+    INF -.->|HttpClient + Polly| POLY
 ```
 
 ### 1.2 Phase 演進計畫
@@ -66,14 +66,14 @@ graph TB
 timeline
     title 功能 Phase 演進
     Phase 1 : 損益追蹤
-            : PostgreSQL Schema
-            : Go REST API
+            : PostgreSQL Schema (EF Core Migration)
+            : C# .NET 10 REST API
             : Vue 儀表板
             : 手動輸入報價
     Phase 2 : 歷史資料 + 回測
             : TWSE/FinMind 爬取
             : price_history table
-            : 回測引擎 + 策略
+            : 回測引擎 + 策略 (C# IStrategy)
             : 前端回測頁面
     Phase 3 : 即時報價 + 美股
             : Fugle WebSocket
@@ -86,122 +86,140 @@ timeline
 
 ## 2. 後端架構
 
-### 2.1 分層架構（嚴格單向依賴）
+### 2.1 Clean Architecture 分層（嚴格單向依賴）
 
 ```mermaid
 graph TD
-    H[api/ Handler 層<br/>Gin binding · validation · response]
-    D[domain/ 業務邏輯層<br/>純 Go · 無框架依賴]
-    R[db/ Repository 層<br/>sqlc 產生 · 類型安全 SQL]
-    P[provider/ 外部來源層<br/>實作 interface · rate limiting]
-    DB[(PostgreSQL)]
+    API[PFM.API<br/>Minimal API Endpoints<br/>MediatR sender.Send()]
+    APP[PFM.Application<br/>CQRS Commands/Queries<br/>MediatR Handlers<br/>FluentValidation<br/>Pipeline Behaviors AOP]
+    DOM[PFM.Domain<br/>Aggregates · Value Objects<br/>Domain Events<br/>Repository Interfaces<br/>零 NuGet 依賴]
+    INF[PFM.Infrastructure<br/>EF Core DbContext<br/>Repository 實作<br/>Scrutor Decorator<br/>External Providers]
+    DB[(PostgreSQL 18)]
 
-    H --> D
-    D --> R
-    D --> P
-    R --> DB
-    P --> DB
-    P -.->|HTTP/WS| EXT[外部 API]
+    API --> APP
+    APP --> DOM
+    INF --> DOM
+    INF --> APP
+    INF --> DB
 
-    style H fill:#dbeafe
-    style D fill:#dcfce7
-    style R fill:#fef9c3
-    style P fill:#fce7f3
+    style API fill:#dbeafe
+    style APP fill:#dcfce7
+    style DOM fill:#fef9c3
+    style INF fill:#fce7f3
 ```
 
 **依賴方向不可反轉**：
-- `domain/` 不能 import `api/`（Gin）
-- `domain/` 不能 import 具體 provider 實作（只能用 interface）
-- `api/` 不能直接操作 DB（必須透過 domain）
+- `Domain` 不能 import Application / Infrastructure / API
+- `Application` 不能 import Infrastructure（只用 Domain interfaces）
+- `API Endpoint` 不能寫業務邏輯，只呼叫 `sender.Send()`
 
-### 2.2 目錄結構
+### 2.2 解決方案結構
 
 ```
-backend/
-├── cmd/
-│   └── server/
-│       └── main.go              # 進入點：初始化依賴、啟動 Gin
+PFM.slnx
+├── src/
+│   ├── PFM.Domain/                    # 零 NuGet 依賴
+│   │   ├── Aggregates/
+│   │   │   ├── Trade/
+│   │   │   │   ├── Trade.cs           # Aggregate Root（工廠方法 + 行為方法）
+│   │   │   │   ├── TradeId.cs         # Strongly-Typed ID
+│   │   │   │   └── Events/
+│   │   │   │       └── TradePlacedDomainEvent.cs
+│   │   │   └── Portfolio/
+│   │   ├── ValueObjects/
+│   │   │   ├── Money.cs
+│   │   │   ├── StockSymbol.cs
+│   │   │   └── Quantity.cs
+│   │   ├── Repositories/
+│   │   │   ├── ITradeRepository.cs
+│   │   │   └── IUnitOfWork.cs
+│   │   └── Common/
+│   │       ├── AggregateRoot.cs
+│   │       ├── Entity.cs
+│   │       └── IDomainEvent.cs
+│   │
+│   ├── PFM.Application/
+│   │   ├── Trades/
+│   │   │   ├── Commands/PlaceTrade/
+│   │   │   │   ├── PlaceTradeCommand.cs
+│   │   │   │   ├── PlaceTradeCommandHandler.cs
+│   │   │   │   └── PlaceTradeCommandValidator.cs
+│   │   │   └── Queries/GetTrades/
+│   │   │       ├── GetTradesQuery.cs
+│   │   │       └── GetTradesQueryHandler.cs
+│   │   ├── Common/
+│   │   │   ├── Behaviors/
+│   │   │   │   ├── LoggingBehavior.cs
+│   │   │   │   ├── ValidationBehavior.cs
+│   │   │   │   ├── TransactionBehavior.cs
+│   │   │   │   └── PerformanceBehavior.cs
+│   │   │   ├── ICommand.cs
+│   │   │   ├── IQuery.cs
+│   │   │   └── Result.cs
+│   │   └── Abstractions/
+│   │       └── IPriceProvider.cs
+│   │
+│   ├── PFM.Infrastructure/
+│   │   ├── Persistence/
+│   │   │   ├── PfmDbContext.cs
+│   │   │   ├── UnitOfWork.cs
+│   │   │   ├── Configurations/        # IEntityTypeConfiguration<T>
+│   │   │   ├── Repositories/          # EfCore 實作 + Scrutor Decorator
+│   │   │   └── Migrations/            # EF Core migrations
+│   │   └── Providers/
+│   │       ├── TwseProvider.cs
+│   │       ├── FinMindProvider.cs
+│   │       └── FugleProvider.cs       # Phase 3
+│   │
+│   └── PFM.API/
+│       ├── Endpoints/
+│       │   ├── TradesEndpoints.cs
+│       │   ├── PortfolioEndpoints.cs
+│       │   └── BacktestEndpoints.cs
+│       └── Program.cs
 │
-├── internal/
-│   ├── api/                     # Layer 1：HTTP Handlers
-│   │   ├── handler.go           # 共用函式（handleServiceError 等）
-│   │   ├── assets.go
-│   │   ├── trades.go
-│   │   ├── portfolio.go
-│   │   ├── cashflow.go
-│   │   ├── goals.go
-│   │   └── backtest.go
-│   │
-│   ├── domain/                  # Layer 2：業務邏輯（零框架依賴）
-│   │   ├── errors.go            # 統一錯誤定義
-│   │   ├── pnl.go               # 損益計算：AVG cost, realized/unrealized PnL
-│   │   ├── portfolio.go         # Portfolio 重建邏輯
-│   │   ├── backtest.go          # 回測引擎（Phase 2）
-│   │   └── strategy/
-│   │       ├── interface.go     # Strategy interface + Signal struct
-│   │       ├── ma_cross.go
-│   │       └── rsi.go
-│   │
-│   ├── provider/                # Layer 3：外部資料來源
-│   │   ├── interface.go         # PriceProvider interface
-│   │   ├── twse.go
-│   │   ├── finmind.go
-│   │   └── fugle.go             # Phase 3
-│   │
-│   └── db/
-│       ├── migrations/          # golang-migrate SQL 檔案
-│       └── queries/             # sqlc 輸入 SQL → 產生 Go code
-│           ├── assets.sql
-│           ├── trades.sql
-│           ├── portfolio.sql
-│           ├── cashflow.sql
-│           ├── goals.sql
-│           └── price_history.sql
+├── tests/
+│   ├── PFM.Domain.Tests/
+│   ├── PFM.Application.Tests/
+│   └── PFM.Architecture.Tests/        # ArchUnitNET 架構守衛
 │
-├── sqlc.yaml
-├── go.mod
-└── go.sum
+└── frontend/
 ```
 
-### 2.3 Handler 標準模式
+### 2.3 MediatR Pipeline 執行順序
 
-```go
-// 所有 Handler 遵循：binding → validate → service call → response
-func (h *TradeHandler) Create(c *gin.Context) {
-    var req CreateTradeRequest
-    if err := c.ShouldBindJSON(&req); err != nil {
-        c.JSON(400, gin.H{"error": gin.H{"code": "INVALID_REQUEST", "message": err.Error()}})
-        return
-    }
-    result, err := h.svc.Create(c.Request.Context(), req.toDomain())
-    if err != nil {
-        handleServiceError(c, err)   // 統一錯誤映射
-        return
-    }
-    c.JSON(201, gin.H{"data": result})
-}
+```
+HTTP Request
+    ↓ sender.Send(command)
+[1] LoggingBehavior        ← 記錄所有 Command/Query
+[2] ValidationBehavior     ← 只對 ICommand（FluentValidation）
+[3] TransactionBehavior    ← 只對 ICommand（DB transaction）
+[4] PerformanceBehavior    ← 超過 500ms 發 Warning
+[5] Handler                ← Domain Aggregate + Repository
+    ↓
+Result<T>
 ```
 
-### 2.4 依賴注入圖
+### 2.4 DI 組裝圖（Program.cs）
 
 ```mermaid
 graph LR
-    main["main.go"]
-    db["*sql.DB<br/>(pq driver)"]
-    q["*db.Queries<br/>(sqlc)"]
-    prv["PriceProvider<br/>(interface)"]
-    svc["TradeService<br/>(domain)"]
-    h["TradeHandler<br/>(api)"]
-    r["Gin Router"]
+    PC["Program.cs"]
+    DB["PfmDbContext<br/>(EF Core + Npgsql)"]
+    REPO["EfCoreTradeRepository<br/>(ITradeRepository)"]
+    CACHED["CachedTradeRepository<br/>(Scrutor Decorator)"]
+    UOW["UnitOfWork<br/>(IUnitOfWork)"]
+    MED["MediatR<br/>(ISender + IPublisher)"]
+    FV["FluentValidation<br/>Validators"]
+    EP["Minimal API<br/>Endpoints"]
 
-    main --> db
-    main --> q
-    main --> prv
-    main --> svc
-    svc -- "注入 Queries interface" --> q
-    svc -- "注入 PriceProvider interface" --> prv
-    h -- "注入 Service interface" --> svc
-    r --> h
+    PC --> DB
+    PC --> REPO
+    PC -->|Scrutor Decorate| CACHED
+    PC --> UOW
+    PC --> MED
+    PC --> FV
+    MED --> EP
 ```
 
 ---
@@ -417,20 +435,19 @@ CREATE INDEX idx_cashflows_category   ON cashflows (category, flow_date DESC);
 sequenceDiagram
     participant UI as Vue UI
     participant Store as Pinia Store
-    participant API as Go API
-    participant Domain as Domain Layer
+    participant API as .NET API
+    participant Domain as Domain / Handler
     participant DB as PostgreSQL
 
     UI->>Store: createTrade(req)
     Store->>API: POST /api/v1/trades
-    API->>Domain: svc.Create(ctx, params)
-    Domain->>Domain: ValidateTrade()
-    Domain->>Domain: CalcFee() + CalcTax()
+    API->>Domain: sender.Send(PlaceTradeCommand)
+    Domain->>Domain: FluentValidation
+    Domain->>Domain: Trade.Place() + CalcFee() + CalcTax()
     Domain->>DB: INSERT INTO trades RETURNING *
-    Domain->>DB: SELECT trades WHERE symbol ORDER BY date ASC
-    Domain->>Domain: RebuildPortfolio(trades)
-    Domain->>DB: UPSERT portfolios
-    Domain-->>API: Trade result
+    Domain->>Domain: RaiseDomainEvent(TradePlaced)
+    Domain->>DB: UPSERT portfolios（Domain Event Handler）
+    Domain-->>API: Result<TradeDto>
     API-->>Store: 201 { data: trade }
     Store-->>UI: Update state, re-render
 ```
@@ -536,14 +553,22 @@ sequenceDiagram
 
 ### 7.1 Provider Interface
 
-```go
-type PriceProvider interface {
-    GetHistory(ctx context.Context, symbol, market string, from, to time.Time) ([]OHLCV, error)
-    GetLatestPrice(ctx context.Context, symbol, market string) (float64, error)
+```csharp
+// src/PFM.Application/Abstractions/IPriceProvider.cs
+public interface IPriceProvider
+{
+    Task<IReadOnlyList<PriceBar>> GetHistoryAsync(
+        string symbol, string market,
+        DateOnly from, DateOnly to,
+        CancellationToken ct = default);
+
+    Task<decimal> GetLatestPriceAsync(
+        string symbol, string market,
+        CancellationToken ct = default);
 }
 ```
 
-新增市場（美股、加密貨幣）只需實作此 interface，domain 層無需修改。
+新增市場（美股、加密貨幣）只需實作此 interface，Domain 層無需修改。
 
 ### 7.2 資料來源對照
 
@@ -558,9 +583,10 @@ type PriceProvider interface {
 ### 7.3 Rate Limiting 策略
 
 ```
-TWSE    → 1 req / 1.2s（golang.org/x/time/rate）
+TWSE    → 1 req / 1.2s（SemaphoreSlim + Task.Delay 控制）
 FinMind → 1 req / 5s（免費方案保守設定）
 Fugle   → 依 API 文件
+全部透過 Polly 的 RateLimiter Policy 或自訂 SemaphoreSlim 實作
 ```
 
 ---
@@ -571,46 +597,46 @@ Fugle   → 依 API 文件
 
 | 面向 | 做法 |
 |------|------|
-| 密鑰管理 | 全部從環境變數讀取，禁止 hardcode |
-| SQL 注入防護 | 使用 sqlc 參數化查詢，無字串拼接 SQL |
-| 錯誤資訊 | 回傳 business error code，不洩漏 stack trace 或 DB 詳情 |
+| 密鑰管理 | 全部從環境變數 / Secret Manager 讀取，禁止 hardcode |
+| SQL 注入防護 | EF Core 參數化查詢，無字串拼接 SQL |
+| 錯誤資訊 | 回傳 business error code（Result Pattern），不洩漏 stack trace 或 DB 詳情 |
 | CORS | 開發：允許 localhost:5173；正式：明確白名單 |
-| Input Validation | Gin binding tag + domain 層業務驗證雙重把關 |
+| Input Validation | FluentValidation（Application 層）+ Domain Value Object 雙重把關 |
 
 ### 8.2 環境變數清單
 
 ```bash
 # 必填
-DATABASE_URL=postgres://user:pass@localhost:5432/finance?sslmode=disable
-SERVER_PORT=8080
+ConnectionStrings__Default=Host=localhost;Database=finance;Username=...;Password=...
+ASPNETCORE_ENVIRONMENT=Development
 
 # Phase 2
-FINMIND_TOKEN=xxx
+FINMIND__ApiKey=xxx
 
 # Phase 3
-FUGLE_API_KEY=xxx
-POLYGON_API_KEY=xxx
+FUGLE__ApiKey=xxx
+POLYGON__ApiKey=xxx
 ```
 
 ---
 
 ## 9. 技術決策記錄（ADR）
 
-### ADR-001：選用 sqlc 而非 GORM
+### ADR-001：選用 Clean Architecture + CQRS 而非 MVC
 
-- **決策**：使用 sqlc 產生類型安全的 Go code，不使用 ORM
-- **原因**：財務系統需要精確控制 SQL 查詢，ORM 的隱式查詢難以審計；sqlc 在編譯期即驗證 SQL 語法
-- **取捨**：手寫 SQL 查詢多一些，但查詢行為完全透明可控
+- **決策**：使用 4 層 Clean Architecture（Domain → Application → Infrastructure → API）搭配 CQRS
+- **原因**：財務系統業務邏輯複雜，Domain 層需零依賴才能獨立測試；CQRS 讓讀寫職責清晰
+- **取捨**：初期比簡單 MVC 多更多樣板程式，但擴展性顯著更好
 
 ### ADR-002：NUMERIC 而非 FLOAT
 
-- **決策**：所有金額、價格、數量欄位使用 `NUMERIC` 型別
+- **決策**：所有金額、價格、數量欄位使用 `NUMERIC` 型別（EF Core `HasPrecision`）
 - **原因**：`FLOAT8` 存在浮點誤差（如 `0.1 + 0.2 != 0.3`），財務計算不可接受
 - **取捨**：查詢效能略低於 FLOAT，但精度保證優先
 
 ### ADR-003：Portfolio 採快照而非即時計算
 
-- **決策**：`portfolios` table 儲存彙整快照，交易寫入時同步更新
+- **決策**：`portfolios` table 儲存彙整快照，交易寫入時透過 Domain Event 同步更新
 - **原因**：避免每次查詢損益時都需全量掃描 trades
 - **取捨**：需要維護快照一致性；`trades` 始終是 source of truth，快照可重建
 
@@ -626,6 +652,12 @@ POLYGON_API_KEY=xxx
 - **原因**：回測必須使用還原價，直接查詢 `close` 會導致結果失真
 - **取捨**：需要額外資料來源（FinMind）提供還原價，複雜度增加
 
+### ADR-006：Scrutor Decorator 而非直接修改 Repository
+
+- **決策**：用 Scrutor `Decorate<IRepository, CachedRepository>()` 加上快取
+- **原因**：Open/Closed Principle，快取邏輯不污染原始 Repository 實作
+- **取捨**：需要了解 Scrutor DI 裝飾機制，初期學習曲線
+
 ---
 
 ## 10. 開發環境
@@ -634,29 +666,28 @@ POLYGON_API_KEY=xxx
 
 | 工具 | 版本 | 用途 |
 |------|------|------|
-| Go | 1.23+ | 後端開發 |
+| .NET SDK | 10.0+ | 後端開發 |
 | Node.js | 20+ | 前端開發 |
 | Docker Desktop | 最新 | 本地 PostgreSQL |
-| sqlc | 1.27 | 從 SQL 產生 Go code |
-| golang-migrate CLI | 4.x | 執行 DB migration |
+| EF Core CLI | 10.x | DB Migration（`dotnet ef`）|
 
 ### 10.2 本地啟動步驟
 
 ```bash
 # 1. 複製環境變數設定
 cp .env.example .env
-# 編輯 .env 填入 DATABASE_URL 等
+# 編輯 .env 填入 ConnectionStrings__Default 等
 
 # 2. 啟動 PostgreSQL
 docker compose up -d postgres
 
-# 3. 執行 Migration
-cd backend
-migrate -path internal/db/migrations \
-        -database "${DATABASE_URL}" up
+# 3. 執行 Migration（EF Core）
+cd backend/src/PFM.API
+dotnet ef database update \
+    --project ../PFM.Infrastructure
 
 # 4. 啟動後端
-go run cmd/server/main.go
+dotnet run
 
 # 5. 啟動前端（另開終端機）
 cd frontend
@@ -668,14 +699,17 @@ npm run dev
 
 ```bash
 # 後端
-go test ./...                               # 全部測試
-go test ./internal/domain/... -v -run Test  # Domain 測試
-sqlc generate                               # 重新產生 DB code
+dotnet test                                     # 全部測試
+dotnet test --filter "Category=Unit"            # Domain 層單元測試
+dotnet ef migrations add <Name> \               # 新增 migration
+    --project backend/src/PFM.Infrastructure \
+    --startup-project backend/src/PFM.API
 
 # 資料庫
-migrate ... up                              # 套用全部 migration
-migrate ... down 1                          # 回滾一步
-migrate ... version                         # 查看目前版本
+dotnet ef database update \                     # 套用全部 migration
+    --project backend/src/PFM.Infrastructure \
+    --startup-project backend/src/PFM.API
+dotnet ef migrations remove                     # 回滚一步
 
 # 前端
 npm run dev                                 # 開發伺服器
@@ -689,7 +723,7 @@ npm run type-check                          # TypeScript 型別驗證
 # docker-compose.yml 預計服務
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     ports: ["5432:5432"]
     environment:
       POSTGRES_DB: finance
