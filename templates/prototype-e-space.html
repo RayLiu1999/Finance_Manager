@@ -1,0 +1,880 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Prototype E - Deep Space Glass</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+      :root {
+        --bg: #06040f;
+        --text: #f0ecff;
+        --muted: rgba(240, 236, 255, 0.62);
+        --glass: rgba(255, 255, 255, 0.055);
+        --glass-border: rgba(255, 255, 255, 0.1);
+        --purple: #c4a8ff;
+        --pink: #ff9fd8;
+        --blue: #7eceff;
+        --teal: #64ffe8;
+        --glow-purple: 0 0 30px rgba(196, 168, 255, 0.18);
+        --glow-teal: 0 0 30px rgba(100, 255, 232, 0.16);
+        --shadow: 0 32px 80px rgba(0, 0, 0, 0.6);
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: "Plus Jakarta Sans", "PingFang TC", sans-serif;
+        color: var(--text);
+        background: var(--bg);
+        overflow-x: hidden;
+      }
+
+      /* stars */
+      .stars {
+        position: fixed;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
+      }
+
+      .stars::before,
+      .stars::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background-image:
+          radial-gradient(1px 1px at 18% 22%, rgba(255,255,255,0.9), transparent),
+          radial-gradient(1px 1px at 54% 8%,  rgba(255,255,255,0.7), transparent),
+          radial-gradient(1.5px 1.5px at 82% 42%, rgba(255,255,255,0.6), transparent),
+          radial-gradient(1px 1px at 34% 68%, rgba(255,255,255,0.5), transparent),
+          radial-gradient(1px 1px at 72% 78%, rgba(255,255,255,0.8), transparent),
+          radial-gradient(1px 1px at 6% 54%, rgba(255,255,255,0.4), transparent),
+          radial-gradient(1px 1px at 48% 92%, rgba(255,255,255,0.6), transparent),
+          radial-gradient(1.5px 1.5px at 92% 14%, rgba(255,255,255,0.5), transparent),
+          radial-gradient(1px 1px at 24% 46%, rgba(255,255,255,0.7), transparent),
+          radial-gradient(1px 1px at 60% 32%, rgba(255,255,255,0.4), transparent),
+          radial-gradient(1px 1px at 12% 86%, rgba(255,255,255,0.6), transparent),
+          radial-gradient(2px 2px at 78% 60%, rgba(255,255,255,0.3), transparent),
+          radial-gradient(1px 1px at 40% 18%, rgba(255,255,255,0.8), transparent),
+          radial-gradient(1px 1px at 96% 88%, rgba(255,255,255,0.5), transparent);
+      }
+
+      .stars::after {
+        background-image:
+          radial-gradient(1px 1px at 30% 35%, rgba(255,255,255,0.4), transparent),
+          radial-gradient(1px 1px at 66% 55%, rgba(255,255,255,0.6), transparent),
+          radial-gradient(1px 1px at 88% 24%, rgba(255,255,255,0.5), transparent),
+          radial-gradient(1.5px 1.5px at 14% 72%, rgba(255,255,255,0.7), transparent),
+          radial-gradient(1px 1px at 52% 84%, rgba(255,255,255,0.4), transparent),
+          radial-gradient(1px 1px at 76% 96%, rgba(255,255,255,0.6), transparent),
+          radial-gradient(2px 2px at 44% 60%, rgba(196,168,255,0.5), transparent),
+          radial-gradient(2px 2px at 8% 38%, rgba(100,255,232,0.4), transparent);
+        opacity: 0.8;
+      }
+
+      /* nebula blobs */
+      .nebula {
+        position: fixed;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
+        overflow: hidden;
+      }
+
+      .nebula::before {
+        content: "";
+        position: absolute;
+        top: -10%;
+        right: -8%;
+        width: 55vw;
+        height: 55vw;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(196, 168, 255, 0.22), transparent 60%);
+        filter: blur(40px);
+      }
+
+      .nebula::after {
+        content: "";
+        position: absolute;
+        bottom: -15%;
+        left: -10%;
+        width: 50vw;
+        height: 50vw;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(100, 255, 232, 0.16), transparent 60%);
+        filter: blur(50px);
+      }
+
+      .shell {
+        position: relative;
+        z-index: 1;
+        width: min(1380px, calc(100% - 36px));
+        margin: 0 auto;
+        padding: 24px 0 60px;
+      }
+
+      /* ── GLASS MIXIN ── */
+      .glass {
+        background: var(--glass);
+        border: 1px solid var(--glass-border);
+        backdrop-filter: blur(24px);
+        -webkit-backdrop-filter: blur(24px);
+        box-shadow: var(--shadow);
+      }
+
+      /* ── TOPBAR ── */
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 16px 22px;
+        border-radius: 24px;
+        margin-bottom: 22px;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+
+      .orb {
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 34% 34%, #d4baff, #8b54f7);
+        box-shadow: 0 0 20px rgba(196, 168, 255, 0.55);
+        flex-shrink: 0;
+      }
+
+      .brand strong {
+        font-size: 1rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+      }
+
+      .brand small {
+        display: block;
+        font-size: 0.76rem;
+        color: var(--muted);
+      }
+
+      .topbar-nav {
+        display: flex;
+        gap: 6px;
+      }
+
+      .topbar-nav a {
+        padding: 10px 14px;
+        border-radius: 18px;
+        text-decoration: none;
+        font-size: 0.88rem;
+        color: var(--muted);
+        background: transparent;
+        transition: background 0.2s, color 0.2s;
+      }
+
+      .topbar-nav a.active {
+        background: rgba(196, 168, 255, 0.14);
+        color: var(--purple);
+        border: 1px solid rgba(196, 168, 255, 0.2);
+      }
+
+      .topbar-badge {
+        padding: 10px 14px;
+        border-radius: 18px;
+        border: 1px solid rgba(100, 255, 232, 0.22);
+        background: rgba(100, 255, 232, 0.06);
+        color: var(--teal);
+        font-family: "Space Mono", monospace;
+        font-size: 0.78rem;
+      }
+
+      /* ── HERO ── */
+      .hero {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 380px;
+        gap: 20px;
+        padding: 36px 32px;
+        border-radius: 36px;
+        margin-bottom: 20px;
+        overflow: hidden;
+        position: relative;
+      }
+
+      .hero-glow {
+        position: absolute;
+        top: -40px;
+        right: 60px;
+        width: 280px;
+        height: 280px;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(196, 168, 255, 0.22), transparent 60%);
+        filter: blur(20px);
+        pointer-events: none;
+      }
+
+      .hero-eyebrow {
+        display: inline-flex;
+        margin-bottom: 20px;
+        padding: 8px 14px;
+        border-radius: 999px;
+        background: rgba(196, 168, 255, 0.1);
+        border: 1px solid rgba(196, 168, 255, 0.2);
+        color: var(--purple);
+        font-size: 0.82rem;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        font-family: "Space Mono", monospace;
+      }
+
+      h1 {
+        margin: 0 0 16px;
+        font-size: clamp(2.8rem, 5vw, 5rem);
+        line-height: 0.95;
+        letter-spacing: -0.04em;
+      }
+
+      h1 em {
+        font-style: normal;
+        background: linear-gradient(135deg, var(--purple), var(--pink));
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        background-clip: text;
+      }
+
+      .hero p {
+        margin: 0 0 26px;
+        color: var(--muted);
+        line-height: 1.76;
+        max-width: 52ch;
+      }
+
+      .hero-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+
+      .pill-btn {
+        min-height: 44px;
+        padding: 0 18px;
+        border-radius: 999px;
+        border: 1px solid;
+        display: inline-flex;
+        align-items: center;
+        text-decoration: none;
+        font-weight: 600;
+        font-size: 0.9rem;
+        transition: box-shadow 0.2s, transform 0.2s;
+      }
+
+      .pill-btn:hover { transform: translateY(-2px); }
+
+      .pill-btn.primary {
+        background: linear-gradient(135deg, rgba(196,168,255,0.28), rgba(255,159,216,0.18));
+        border-color: rgba(196, 168, 255, 0.3);
+        color: var(--purple);
+        box-shadow: 0 0 24px rgba(196, 168, 255, 0.15);
+      }
+
+      .pill-btn.ghost {
+        background: rgba(255,255,255,0.05);
+        border-color: rgba(255,255,255,0.12);
+        color: var(--muted);
+      }
+
+      .hero-right {
+        position: relative;
+        z-index: 1;
+        display: grid;
+        gap: 16px;
+        align-content: start;
+      }
+
+      .hero-metric {
+        padding: 22px;
+        border-radius: 26px;
+        background: rgba(255,255,255,0.045);
+        border: 1px solid rgba(255,255,255,0.1);
+      }
+
+      .metric-tag {
+        font-family: "Space Mono", monospace;
+        font-size: 0.72rem;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin-bottom: 10px;
+        display: block;
+      }
+
+      .metric-val {
+        font-size: 1.9rem;
+        font-weight: 700;
+        letter-spacing: -0.04em;
+        display: block;
+        margin-bottom: 6px;
+      }
+
+      .metric-val.up { color: var(--teal); }
+      .metric-val.purple { color: var(--purple); }
+
+      .metric-sub {
+        font-size: 0.84rem;
+        color: var(--muted);
+      }
+
+      /* ── GRID ── */
+      .main-grid {
+        display: grid;
+        grid-template-columns: 1.3fr 1fr 1fr;
+        gap: 20px;
+      }
+
+      .panel {
+        padding: 24px;
+        border-radius: 30px;
+      }
+
+      .panel-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 20px;
+      }
+
+      .panel-head h2,
+      .panel-head h3 {
+        margin: 10px 0 0;
+        font-size: 1.25rem;
+      }
+
+      .panel-head .mono-tag {
+        font-family: "Space Mono", monospace;
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        color: var(--purple);
+        padding: 8px 10px;
+        border-radius: 999px;
+        background: rgba(196, 168, 255, 0.1);
+        border: 1px solid rgba(196, 168, 255, 0.18);
+      }
+
+      .panel-head small {
+        font-family: "Space Mono", monospace;
+        font-size: 0.72rem;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+      }
+
+      svg {
+        width: 100%;
+        display: block;
+      }
+
+      /* chart bg */
+      .chart-wrap {
+        border-radius: 20px;
+        background: rgba(0,0,0,0.22);
+        border: 1px solid rgba(255,255,255,0.06);
+        padding: 16px;
+        margin-bottom: 14px;
+      }
+
+      /* holdings */
+      .h-row {
+        display: grid;
+        grid-template-columns: 1.4fr 0.7fr 0.8fr;
+        gap: 10px;
+        padding: 14px 16px;
+        border-radius: 18px;
+        margin-bottom: 8px;
+        background: rgba(255,255,255,0.028);
+        border: 1px solid rgba(255,255,255,0.06);
+      }
+
+      .h-row:last-child { margin-bottom: 0; }
+
+      .h-sym { font-weight: 700; font-size: 0.95rem; }
+      .h-sub { font-size: 0.78rem; color: var(--muted); margin-top: 3px; }
+
+      .h-pnl { font-weight: 700; color: var(--teal); font-size: 0.92rem; text-align: right; }
+      .h-pct { font-size: 0.78rem; color: var(--teal); opacity: 0.8; text-align: right; }
+
+      .h-pri { font-size: 0.9rem; font-family: "Space Mono", monospace; }
+      .h-qty { font-size: 0.78rem; color: var(--muted); }
+
+      /* allocation arc */
+      .arc-wrap {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 18px;
+      }
+
+      .arc-ring {
+        width: 160px;
+        aspect-ratio: 1;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: conic-gradient(
+          var(--purple) 0 44%,
+          var(--teal)   44% 62%,
+          var(--pink)   62% 72%,
+          rgba(255,255,255,0.1) 72% 100%
+        );
+        filter: drop-shadow(0 0 18px rgba(196,168,255,0.28));
+      }
+
+      .arc-ring::after {
+        content: "NET\A WORTH";
+        white-space: pre;
+        width: 104px;
+        aspect-ratio: 1;
+        display: grid;
+        place-items: center;
+        text-align: center;
+        border-radius: 50%;
+        background: #06040f;
+        font-family: "Space Mono", monospace;
+        font-size: 0.7rem;
+        letter-spacing: 0.14em;
+        color: var(--muted);
+      }
+
+      .arc-list {
+        display: grid;
+        gap: 10px;
+        width: 100%;
+      }
+
+      .arc-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .arc-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+
+      .arc-name { flex: 1; font-size: 0.88rem; color: var(--muted); }
+      .arc-pct  { font-family: "Space Mono", monospace; font-size: 0.82rem; }
+
+      /* goals */
+      .g-item {
+        padding: 16px;
+        border-radius: 20px;
+        background: rgba(255,255,255,0.03);
+        border: 1px solid rgba(255,255,255,0.07);
+        margin-bottom: 10px;
+      }
+
+      .g-item:last-child { margin-bottom: 0; }
+
+      .g-head {
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 12px;
+      }
+
+      .g-name { font-weight: 600; font-size: 0.92rem; }
+      .g-pct  { font-family: "Space Mono", monospace; color: var(--purple); }
+
+      .g-track {
+        height: 8px;
+        border-radius: 999px;
+        background: rgba(255,255,255,0.08);
+        overflow: hidden;
+      }
+
+      .g-track span {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, var(--purple), var(--pink));
+        box-shadow: 0 0 8px rgba(196,168,255,0.5);
+      }
+
+      .g-track span.done {
+        background: linear-gradient(90deg, var(--teal), #64ffb8);
+        box-shadow: 0 0 8px rgba(100,255,232,0.4);
+      }
+
+      /* cashflow */
+      .cf-item {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 0;
+        border-bottom: 1px solid rgba(255,255,255,0.06);
+      }
+
+      .cf-item:last-child { border-bottom: 0; }
+
+      .cf-icon {
+        width: 36px;
+        height: 36px;
+        border-radius: 12px;
+        display: grid;
+        place-items: center;
+        font-size: 0.9rem;
+        flex-shrink: 0;
+      }
+
+      .cf-icon.pos { background: rgba(100,255,232,0.1); }
+      .cf-icon.neg { background: rgba(255,159,216,0.1); }
+
+      .cf-info { flex: 1; }
+      .cf-name { font-weight: 600; font-size: 0.9rem; display: block; }
+      .cf-date { font-size: 0.76rem; color: var(--muted); }
+      .cf-amt  { font-weight: 700; font-family: "Space Mono", monospace; font-size: 0.9rem; }
+      .cf-amt.pos { color: var(--teal); }
+      .cf-amt.neg { color: var(--pink); }
+
+      /* span 2 */
+      .span-2 { grid-column: span 2; }
+
+      /* alert */
+      .alerts { display: grid; gap: 10px; }
+
+      .alert {
+        padding: 14px 16px;
+        border-radius: 18px;
+        border: 1px solid;
+      }
+
+      .alert.purple {
+        background: rgba(196,168,255,0.07);
+        border-color: rgba(196,168,255,0.18);
+      }
+
+      .alert.teal {
+        background: rgba(100,255,232,0.06);
+        border-color: rgba(100,255,232,0.14);
+      }
+
+      .alert strong { display: block; margin-bottom: 4px; font-size: 0.9rem; }
+      .alert p { margin: 0; font-size: 0.84rem; color: var(--muted); }
+
+      /* footer */
+      .footer-note {
+        margin-top: 20px;
+        padding: 18px 24px;
+        border-radius: 26px;
+        color: var(--muted);
+        font-size: 0.92rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 16px;
+      }
+
+      .footer-note a {
+        color: var(--purple);
+        text-decoration: none;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+
+      /* ── RESPONSIVE ── */
+      @media (max-width: 1200px) {
+        .main-grid { grid-template-columns: 1fr 1fr; }
+        .span-2   { grid-column: auto; }
+      }
+
+      @media (max-width: 900px) {
+        .hero { grid-template-columns: 1fr; }
+      }
+
+      @media (max-width: 760px) {
+        .shell {
+          width: min(100%, calc(100% - 16px));
+          padding: 14px 0 40px;
+        }
+
+        .main-grid { grid-template-columns: 1fr; }
+        .span-2   { grid-column: auto; }
+
+        .topbar {
+          flex-direction: column;
+          align-items: flex-start;
+        }
+
+        .topbar-nav { flex-wrap: wrap; }
+
+        h1 { font-size: 2.8rem; }
+
+        .h-row {
+          grid-template-columns: 1.2fr 0.8fr;
+        }
+
+        .h-pri, .h-qty { display: none; }
+
+        .footer-note { flex-direction: column; align-items: flex-start; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="stars" aria-hidden="true"></div>
+    <div class="nebula" aria-hidden="true"></div>
+
+    <div class="shell">
+      <header class="topbar glass">
+        <div class="brand">
+          <div class="orb"></div>
+          <div>
+            <strong>Cosmos PFM</strong>
+            <small>Style 05 / Deep Space Glass</small>
+          </div>
+        </div>
+        <nav class="topbar-nav">
+          <a class="active" href="#">總覽</a>
+          <a href="#">持倉</a>
+          <a href="#">現金流</a>
+          <a href="#">目標</a>
+          <a href="#">回測</a>
+        </nav>
+        <span class="topbar-badge">SYNC · 09:48</span>
+      </header>
+
+      <section class="hero glass">
+        <div class="hero-glow"></div>
+        <div style="position:relative;z-index:1;">
+          <span class="hero-eyebrow">Style 05 / Glassmorphism + Deep Space</span>
+          <h1>把財務數字放在<em>星空裡</em>一樣清晰</h1>
+          <p>
+            這套方向用深空背景、磨砂玻璃、紫色與薄荷光暈，把數字包裝得精緻又安靜。
+            適合想要產品讓人覺得「科技感強但不像交易軟體」的情境。
+          </p>
+          <div class="hero-actions">
+            <a class="pill-btn primary" href="#">檢視持倉</a>
+            <a class="pill-btn ghost" href="./index.html">返回總覽</a>
+          </div>
+        </div>
+        <div class="hero-right">
+          <div class="hero-metric">
+            <span class="metric-tag">Total Net Worth</span>
+            <span class="metric-val purple">NT$ 4,286,500</span>
+            <span class="metric-sub">↑ 6.8% · 較上月成長</span>
+          </div>
+          <div class="hero-metric">
+            <span class="metric-tag">Unrealized PnL</span>
+            <span class="metric-val up">+ NT$ 312,460</span>
+            <span class="metric-sub">台股 + 美股整體上漲帶動</span>
+          </div>
+          <div class="hero-metric">
+            <span class="metric-tag">Free Cash</span>
+            <span class="metric-val" style="color: var(--blue);">NT$ 428,600</span>
+            <span class="metric-sub">5.6 months runway · Healthy</span>
+          </div>
+        </div>
+      </section>
+
+      <div class="main-grid">
+
+        <article class="panel glass span-2">
+          <div class="panel-head">
+            <div>
+              <small>Net Worth Chart</small>
+              <h2>六個月淨值與損益曲線</h2>
+            </div>
+            <span class="mono-tag">↑ 14.2% YTD</span>
+          </div>
+          <div class="chart-wrap">
+            <svg viewBox="0 0 720 240" aria-hidden="true" style="height:200px">
+              <defs>
+                <linearGradient id="gFill1" x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0%" stop-color="#c4a8ff" stop-opacity="0.3"/>
+                  <stop offset="100%" stop-color="#c4a8ff" stop-opacity="0"/>
+                </linearGradient>
+                <linearGradient id="gFill2" x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0%" stop-color="#64ffe8" stop-opacity="0.18"/>
+                  <stop offset="100%" stop-color="#64ffe8" stop-opacity="0"/>
+                </linearGradient>
+                <filter id="glow">
+                  <feGaussianBlur stdDeviation="3" result="blur"/>
+                  <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+                </filter>
+              </defs>
+              <line x1="30" y1="200" x2="690" y2="200" stroke="rgba(255,255,255,0.1)" stroke-width="1.5"/>
+              <line x1="30" y1="130" x2="690" y2="130" stroke="rgba(255,255,255,0.06)" stroke-dasharray="6 8"/>
+              <path d="M30 196 C90 186 150 172 202 162 C260 150 310 138 360 126 C420 112 462 118 504 106 C554 92 600 74 690 42 L690 220 L30 220 Z" fill="url(#gFill1)"/>
+              <path d="M30 196 C90 186 150 172 202 162 C260 150 310 138 360 126 C420 112 462 118 504 106 C554 92 600 74 690 42" fill="none" stroke="#c4a8ff" stroke-width="3.5" stroke-linecap="round" filter="url(#glow)"/>
+              <path d="M30 206 C90 202 148 198 200 190 C260 180 316 168 370 160 C430 150 480 144 530 150 C580 156 630 140 690 128 L690 220 L30 220 Z" fill="url(#gFill2)"/>
+              <path d="M30 206 C90 202 148 198 200 190 C260 180 316 168 370 160 C430 150 480 144 530 150 C580 156 630 140 690 128" fill="none" stroke="#64ffe8" stroke-width="3" stroke-linecap="round" filter="url(#glow)"/>
+              <circle cx="690" cy="42" r="6" fill="#c4a8ff" filter="url(#glow)"/>
+              <circle cx="690" cy="128" r="5" fill="#64ffe8" filter="url(#glow)"/>
+            </svg>
+          </div>
+          <div style="display:flex;gap:20px;font-size:0.84rem;color:var(--muted);">
+            <span style="display:flex;align-items:center;gap:7px;"><span style="display:inline-block;width:18px;height:3px;background:#c4a8ff;border-radius:999px;box-shadow:0 0 6px rgba(196,168,255,0.6);"></span>資產淨值</span>
+            <span style="display:flex;align-items:center;gap:7px;"><span style="display:inline-block;width:18px;height:3px;background:#64ffe8;border-radius:999px;box-shadow:0 0 6px rgba(100,255,232,0.5);"></span>累積損益</span>
+          </div>
+        </article>
+
+        <article class="panel glass">
+          <div class="panel-head">
+            <div>
+              <small>Portfolio</small>
+              <h3>持倉快照</h3>
+            </div>
+          </div>
+          <div>
+            <div class="h-row">
+              <div><div class="h-sym">2330 台積電</div><div class="h-sub">Core semiconductor</div></div>
+              <div><div class="h-pri">598→723</div><div class="h-qty">×120</div></div>
+              <div><div class="h-pnl">+180,400</div><div class="h-pct">+20.8%</div></div>
+            </div>
+            <div class="h-row">
+              <div><div class="h-sym">0050 元大台灣50</div><div class="h-sub">Broad market ETF</div></div>
+              <div><div class="h-pri">142→168</div><div class="h-qty">×280</div></div>
+              <div><div class="h-pnl">+72,880</div><div class="h-pct">+18.2%</div></div>
+            </div>
+            <div class="h-row">
+              <div><div class="h-sym">AAPL</div><div class="h-sub">US growth</div></div>
+              <div><div class="h-pri">182→199</div><div class="h-qty">×25</div></div>
+              <div><div class="h-pnl">+31,500</div><div class="h-pct">+9.6%</div></div>
+            </div>
+            <div class="h-row">
+              <div><div class="h-sym">00878 國泰永續</div><div class="h-sub">Dividend ETF</div></div>
+              <div><div class="h-pri">21.8→23.1</div><div class="h-qty">×600</div></div>
+              <div><div class="h-pnl">+27,680</div><div class="h-pct">+6.1%</div></div>
+            </div>
+          </div>
+        </article>
+
+        <article class="panel glass">
+          <div class="panel-head">
+            <div>
+              <small>Allocation</small>
+              <h3>資產配置與比重</h3>
+            </div>
+          </div>
+          <div class="arc-wrap">
+            <div class="arc-ring"></div>
+            <div class="arc-list">
+              <div class="arc-item">
+                <span class="arc-dot" style="background:var(--purple)"></span>
+                <span class="arc-name">台股核心</span>
+                <span class="arc-pct">44%</span>
+              </div>
+              <div class="arc-item">
+                <span class="arc-dot" style="background:var(--teal)"></span>
+                <span class="arc-name">高股息 ETF</span>
+                <span class="arc-pct">18%</span>
+              </div>
+              <div class="arc-item">
+                <span class="arc-dot" style="background:var(--pink)"></span>
+                <span class="arc-name">美股成長</span>
+                <span class="arc-pct">10%</span>
+              </div>
+              <div class="arc-item">
+                <span class="arc-dot" style="background:rgba(255,255,255,0.18)"></span>
+                <span class="arc-name">現金 / 定存</span>
+                <span class="arc-pct">28%</span>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="panel glass">
+          <div class="panel-head">
+            <div>
+              <small>Goals</small>
+              <h3>財務目標</h3>
+            </div>
+          </div>
+          <div>
+            <div class="g-item">
+              <div class="g-head"><span class="g-name">緊急預備金</span><span class="g-pct">88%</span></div>
+              <div class="g-track"><span style="width:88%"></span></div>
+            </div>
+            <div class="g-item">
+              <div class="g-head"><span class="g-name">旅遊基金</span><span class="g-pct" style="color:var(--teal)">100%</span></div>
+              <div class="g-track"><span class="done" style="width:100%"></span></div>
+            </div>
+            <div class="g-item">
+              <div class="g-head"><span class="g-name">投資帳戶 450 萬</span><span class="g-pct">72%</span></div>
+              <div class="g-track"><span style="width:72%"></span></div>
+            </div>
+          </div>
+        </article>
+
+        <article class="panel glass">
+          <div class="panel-head">
+            <div>
+              <small>Cashflow</small>
+              <h3>最近現金流</h3>
+            </div>
+          </div>
+          <div>
+            <div class="cf-item">
+              <div class="cf-icon pos">💰</div>
+              <div class="cf-info"><span class="cf-name">薪資入帳</span><span class="cf-date">05/25</span></div>
+              <span class="cf-amt pos">+96,000</span>
+            </div>
+            <div class="cf-item">
+              <div class="cf-icon neg">🏠</div>
+              <div class="cf-info"><span class="cf-name">房租與生活費</span><span class="cf-date">05/24</span></div>
+              <span class="cf-amt neg">-27,800</span>
+            </div>
+            <div class="cf-item">
+              <div class="cf-icon pos">📈</div>
+              <div class="cf-info"><span class="cf-name">ETF 股利</span><span class="cf-date">05/20</span></div>
+              <span class="cf-amt pos">+5,240</span>
+            </div>
+            <div class="cf-item">
+              <div class="cf-icon neg">🍜</div>
+              <div class="cf-info"><span class="cf-name">餐飲與交通</span><span class="cf-date">05/18</span></div>
+              <span class="cf-amt neg">-12,460</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="panel glass">
+          <div class="panel-head">
+            <div>
+              <small>System alerts</small>
+              <h3>提醒與注意</h3>
+            </div>
+          </div>
+          <div class="alerts">
+            <div class="alert purple">
+              <strong>持倉集中度偏高</strong>
+              <p>半導體佔整體資產約 52%，可考慮在後續版本加入風險提示層。</p>
+            </div>
+            <div class="alert teal">
+              <strong>00878 即將配息</strong>
+              <p>預估下次股利可增加月度被動收入約 NT$ 4,900。</p>
+            </div>
+            <div class="alert purple">
+              <strong>目標進度超前</strong>
+              <p>旅遊基金已達標，可重新分配每月固定投入到下一個目標。</p>
+            </div>
+          </div>
+        </article>
+
+      </div>
+
+      <div class="footer-note glass">
+        <span>Style E 的核心：玻璃質感、星空背景、漸層發光線條。適合想打造精緻科技感但不想做成「交易台」的產品。</span>
+        <a href="./index.html">← 返回總覽</a>
+      </div>
+    </div>
+  </body>
+</html>

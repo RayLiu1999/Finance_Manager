@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PFM Brutalist — 完整版型預覽</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=Inter+Tight:wght@400;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --ink:    #0a0a08;
+      --paper:  #f4f0e8;
+      --yellow: #ffe12a;
+      --red:    #e8251a;
+      --green:  #0d8a3e;
+      --border: 3px solid var(--ink);
+      --shadow: 6px 6px 0 var(--ink);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Inter Tight", "PingFang TC", sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+      background-image:
+        linear-gradient(rgba(10,10,8,0.055) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(10,10,8,0.055) 1px, transparent 1px);
+      background-size: 44px 44px;
+    }
+
+    .shell {
+      width: min(1200px, calc(100% - 40px));
+      margin: 0 auto;
+      padding: 40px 0 80px;
+    }
+
+    /* HEADER */
+    .site-header {
+      border: var(--border);
+      box-shadow: var(--shadow);
+      background: var(--yellow);
+      padding: 40px 48px;
+      margin-bottom: 40px;
+    }
+
+    .header-tag {
+      display: inline-block;
+      padding: 6px 10px;
+      background: var(--ink);
+      color: var(--yellow);
+      font-family: "DM Mono", monospace;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.16em;
+      margin-bottom: 16px;
+    }
+
+    h1 {
+      font-family: "Bebas Neue", sans-serif;
+      font-size: clamp(4rem, 8vw, 8rem);
+      line-height: 0.88;
+      letter-spacing: 0.02em;
+      margin: 0 0 16px;
+    }
+
+    .header-sub {
+      font-size: 1rem;
+      line-height: 1.7;
+      color: #3a3a32;
+      max-width: 60ch;
+    }
+
+    /* PAGE CARDS GRID */
+    .pages-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 24px;
+    }
+
+    .page-card {
+      border: var(--border);
+      box-shadow: var(--shadow);
+      background: white;
+      text-decoration: none;
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.1s, box-shadow 0.1s;
+    }
+
+    .page-card:hover {
+      transform: translate(-3px, -3px);
+      box-shadow: 9px 9px 0 var(--ink);
+    }
+
+    .page-card:active {
+      transform: translate(3px, 3px);
+      box-shadow: 3px 3px 0 var(--ink);
+    }
+
+    .card-thumb {
+      height: 180px;
+      border-bottom: var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .card-num {
+      font-family: "Bebas Neue", sans-serif;
+      font-size: 9rem;
+      line-height: 1;
+      opacity: 0.1;
+      position: absolute;
+      top: -10px;
+      right: -10px;
+      letter-spacing: 0;
+    }
+
+    .card-icon {
+      font-size: 4rem;
+      line-height: 1;
+      position: relative;
+      z-index: 1;
+    }
+
+    .card-body {
+      padding: 24px 28px;
+    }
+
+    .card-title {
+      font-family: "Bebas Neue", sans-serif;
+      font-size: 2.4rem;
+      letter-spacing: 0.04em;
+      line-height: 1;
+      margin-bottom: 6px;
+    }
+
+    .card-en {
+      font-family: "DM Mono", monospace;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      opacity: 0.55;
+      margin-bottom: 12px;
+    }
+
+    .card-desc {
+      font-size: 0.9rem;
+      line-height: 1.65;
+      color: #3a3a32;
+      margin-bottom: 16px;
+    }
+
+    .card-features {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .feat-tag {
+      display: inline-block;
+      padding: 4px 8px;
+      border: 2px solid var(--ink);
+      font-family: "DM Mono", monospace;
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      background: var(--paper);
+    }
+
+    .card-cta {
+      margin-top: auto;
+      padding: 18px 28px;
+      border-top: var(--border);
+      background: var(--paper);
+      font-weight: 900;
+      font-size: 0.88rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .arrow { font-size: 1.2rem; }
+
+    /* Colour themes per card */
+    .c-dashboard .card-thumb { background: var(--yellow); }
+    .c-portfolio .card-thumb { background: var(--ink); color: white; }
+    .c-trades    .card-thumb { background: #fff; }
+    .c-cashflow  .card-thumb { background: var(--green); }
+    .c-goals     .card-thumb { background: var(--paper); }
+    .c-backtest  .card-thumb { background: var(--red); }
+
+    .c-portfolio .card-num { color: white; opacity: 0.08; }
+    .c-cashflow  .card-num { color: white; opacity: 0.1; }
+    .c-backtest  .card-num { color: white; opacity: 0.12; }
+
+    /* Footnote */
+    .footnote {
+      margin-top: 40px;
+      border: var(--border);
+      background: var(--ink);
+      color: var(--yellow);
+      padding: 18px 28px;
+      font-family: "DM Mono", monospace;
+      font-size: 0.85rem;
+      letter-spacing: 0.1em;
+      box-shadow: var(--shadow);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .footnote a {
+      color: var(--yellow);
+      font-weight: 700;
+    }
+
+    @media (max-width: 900px) {
+      .pages-grid { grid-template-columns: 1fr 1fr; }
+    }
+
+    @media (max-width: 600px) {
+      .pages-grid { grid-template-columns: 1fr; }
+      .site-header { padding: 28px 24px; }
+    }
+  </style>
+</head>
+<body>
+<div class="shell">
+
+  <div class="site-header">
+    <div class="header-tag">Style 04 · Neo-Brutalist · PFM System</div>
+    <h1>完整頁面<br>預覽索引</h1>
+    <p class="header-sub">個人財務管理系統 — Neo-Brutalist 版型。共 6 個頁面，使用相同設計語言：Bebas Neue 標題、DM Mono 數據、3px 邊框、6px 投影、方格底紋。</p>
+  </div>
+
+  <div class="pages-grid">
+
+    <!-- Dashboard -->
+    <a class="page-card c-dashboard" href="./dashboard.html">
+      <div class="card-thumb">
+        <span class="card-num">01</span>
+        <span class="card-icon">📊</span>
+      </div>
+      <div class="card-body">
+        <div class="card-en">Page 01 · Dashboard</div>
+        <div class="card-title">總覽</div>
+        <p class="card-desc">淨值走勢、KPI 彙總、持倉快覽、現金流摘要、目標進度、注意事項。</p>
+        <div class="card-features">
+          <span class="feat-tag">淨值圖表</span>
+          <span class="feat-tag">KPI Cards</span>
+          <span class="feat-tag">行情 Ticker</span>
+          <span class="feat-tag">目標快覽</span>
+        </div>
+      </div>
+      <div class="card-cta">開啟頁面 <span class="arrow">→</span></div>
+    </a>
+
+    <!-- Portfolio -->
+    <a class="page-card c-portfolio" href="./portfolio.html">
+      <div class="card-thumb">
+        <span class="card-num">02</span>
+        <span class="card-icon" style="filter:invert(1);">📈</span>
+      </div>
+      <div class="card-body">
+        <div class="card-en">Page 02 · Portfolio</div>
+        <div class="card-title">持倉分析</div>
+        <p class="card-desc">持股明細表、配置分佈、績效指標（Sharpe/Beta/Alpha）、股利行事曆、已實現損益。</p>
+        <div class="card-features">
+          <span class="feat-tag">持倉表格</span>
+          <span class="feat-tag">風險警示</span>
+          <span class="feat-tag">績效指標</span>
+          <span class="feat-tag">股利行事曆</span>
+        </div>
+      </div>
+      <div class="card-cta">開啟頁面 <span class="arrow">→</span></div>
+    </a>
+
+    <!-- Trades -->
+    <a class="page-card c-trades" href="./trades.html">
+      <div class="card-thumb">
+        <span class="card-num">03</span>
+        <span class="card-icon">🔄</span>
+      </div>
+      <div class="card-body">
+        <div class="card-en">Page 03 · Trades</div>
+        <div class="card-title">交易紀錄</div>
+        <p class="card-desc">交易明細表、篩選器、新增交易表單（含費用試算）、交易統計、買賣標記。</p>
+        <div class="card-features">
+          <span class="feat-tag">篩選器</span>
+          <span class="feat-tag">費用試算</span>
+          <span class="feat-tag">買/賣標記</span>
+          <span class="feat-tag">YTD 統計</span>
+        </div>
+      </div>
+      <div class="card-cta">開啟頁面 <span class="arrow">→</span></div>
+    </a>
+
+    <!-- Cashflow -->
+    <a class="page-card c-cashflow" href="./cashflow.html">
+      <div class="card-thumb">
+        <span class="card-num">04</span>
+        <span class="card-icon" style="filter:invert(1);">💰</span>
+      </div>
+      <div class="card-body">
+        <div class="card-en">Page 04 · Cashflow</div>
+        <div class="card-title">現金流</div>
+        <p class="card-desc">月度收支比較柱狀圖、分類支出、儲蓄率趨勢、交易明細、新增記錄表單。</p>
+        <div class="card-features">
+          <span class="feat-tag">月度圖表</span>
+          <span class="feat-tag">分類統計</span>
+          <span class="feat-tag">儲蓄率</span>
+          <span class="feat-tag">月份切換</span>
+        </div>
+      </div>
+      <div class="card-cta">開啟頁面 <span class="arrow">→</span></div>
+    </a>
+
+    <!-- Goals -->
+    <a class="page-card c-goals" href="./goals.html">
+      <div class="card-thumb">
+        <span class="card-num">05</span>
+        <span class="card-icon">🎯</span>
+      </div>
+      <div class="card-body">
+        <div class="card-en">Page 05 · Goals</div>
+        <div class="card-title">財務目標</div>
+        <p class="card-desc">目標進度卡片（大型進度條）、達成預測圖、歷史達成記錄、新增目標表單。</p>
+        <div class="card-features">
+          <span class="feat-tag">目標卡片</span>
+          <span class="feat-tag">進度追蹤</span>
+          <span class="feat-tag">達成預測</span>
+          <span class="feat-tag">完成記錄</span>
+        </div>
+      </div>
+      <div class="card-cta">開啟頁面 <span class="arrow">→</span></div>
+    </a>
+
+    <!-- Backtest -->
+    <a class="page-card c-backtest" href="./backtest.html">
+      <div class="card-thumb">
+        <span class="card-num">06</span>
+        <span class="card-icon" style="filter:invert(1);">⚙️</span>
+      </div>
+      <div class="card-body">
+        <div class="card-en">Page 06 · Backtest</div>
+        <div class="card-title">策略回測</div>
+        <p class="card-desc">MA 交叉 / RSI / 布林通道策略設定、資金曲線、回撤圖、交易信號列表、績效統計。</p>
+        <div class="card-features">
+          <span class="feat-tag">3 種策略</span>
+          <span class="feat-tag">資金曲線</span>
+          <span class="feat-tag">回撤圖</span>
+          <span class="feat-tag">信號列表</span>
+        </div>
+      </div>
+      <div class="card-cta">開啟頁面 <span class="arrow">→</span></div>
+    </a>
+
+  </div>
+
+  <div class="footnote">
+    <span>PFM Daily · Neo-Brutalist Design System · 6 Pages Complete · 2026</span>
+    <a href="../index.html">← 返回所有版型</a>
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Prototype B - Command Center</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+      :root {
+        --bg: #071216;
+        --bg-2: #0b1a20;
+        --panel: rgba(8, 22, 27, 0.86);
+        --line: rgba(116, 247, 221, 0.14);
+        --text: #dffbf4;
+        --muted: rgba(223, 251, 244, 0.66);
+        --cyan: #74f7dd;
+        --lime: #b9ff6f;
+        --amber: #ffbd59;
+        --danger: #ff7b66;
+        --shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: "Space Grotesk", "PingFang TC", sans-serif;
+        color: var(--text);
+        background:
+          radial-gradient(circle at top right, rgba(116, 247, 221, 0.14), transparent 24%),
+          radial-gradient(circle at bottom left, rgba(185, 255, 111, 0.08), transparent 28%),
+          linear-gradient(160deg, #081318 0%, #071216 52%, #0a181d 100%);
+      }
+
+      body::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        background-image:
+          linear-gradient(rgba(116, 247, 221, 0.035) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(116, 247, 221, 0.035) 1px, transparent 1px);
+        background-size: 22px 22px;
+        opacity: 0.7;
+        pointer-events: none;
+      }
+
+      .shell {
+        position: relative;
+        z-index: 1;
+        width: min(1440px, calc(100% - 32px));
+        margin: 16px auto 28px;
+        padding: 18px;
+        border-radius: 28px;
+        border: 1px solid rgba(116, 247, 221, 0.08);
+        background: rgba(4, 13, 17, 0.55);
+        box-shadow: var(--shadow);
+      }
+
+      .topbar,
+      .hero,
+      .panel {
+        border: 1px solid var(--line);
+        background: var(--panel);
+      }
+
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 16px 20px;
+        border-radius: 22px;
+        margin-bottom: 18px;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+
+      .brand-mark {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--lime);
+        box-shadow: 0 0 16px rgba(185, 255, 111, 0.7);
+      }
+
+      .brand strong {
+        font-size: 1.1rem;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+
+      .status-row,
+      .nav-pills,
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+
+      .status-chip,
+      .nav-pills a,
+      .toolbar span,
+      .kpi span,
+      .signal-tag {
+        padding: 8px 12px;
+        border-radius: 999px;
+        border: 1px solid rgba(116, 247, 221, 0.14);
+        background: rgba(116, 247, 221, 0.05);
+        color: var(--muted);
+        text-decoration: none;
+        font-size: 0.86rem;
+      }
+
+      .nav-pills a.active,
+      .toolbar span.active,
+      .signal-tag {
+        color: #081318;
+        background: var(--cyan);
+        border-color: transparent;
+      }
+
+      .hero {
+        display: grid;
+        grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.8fr);
+        gap: 20px;
+        padding: 24px;
+        border-radius: 28px;
+        margin-bottom: 18px;
+      }
+
+      .hero h1 {
+        margin: 14px 0 14px;
+        font-size: clamp(2.4rem, 4vw, 4.4rem);
+        line-height: 0.95;
+        letter-spacing: -0.05em;
+      }
+
+      .hero p,
+      .panel p,
+      .muted,
+      .list-meta,
+      .footnote {
+        color: var(--muted);
+        line-height: 1.7;
+      }
+
+      .mono,
+      .panel small,
+      .value,
+      .metric-value,
+      .table-cell strong,
+      .alert strong {
+        font-family: "IBM Plex Mono", monospace;
+      }
+
+      .hero-side {
+        display: grid;
+        gap: 14px;
+      }
+
+      .signal-card {
+        padding: 18px;
+        border-radius: 22px;
+        background:
+          linear-gradient(180deg, rgba(116, 247, 221, 0.1), rgba(7, 18, 22, 0.6)),
+          rgba(7, 18, 22, 0.8);
+        border: 1px solid rgba(116, 247, 221, 0.16);
+      }
+
+      .signal-card strong {
+        display: block;
+        margin-top: 10px;
+        font-size: 2rem;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: 1.4fr 0.9fr 0.9fr;
+        gap: 18px;
+      }
+
+      .panel {
+        padding: 20px;
+        border-radius: 24px;
+        overflow: hidden;
+      }
+
+      .panel-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+
+      .panel-header h2,
+      .panel-header h3 {
+        margin: 8px 0 0;
+        font-size: 1.25rem;
+      }
+
+      .panel-header small {
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--cyan);
+      }
+
+      .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+
+      .kpi {
+        padding: 14px;
+        border-radius: 18px;
+        background: rgba(116, 247, 221, 0.04);
+        border: 1px solid rgba(116, 247, 221, 0.1);
+      }
+
+      .kpi strong,
+      .metric-value {
+        display: block;
+        margin-top: 12px;
+        font-size: 1.4rem;
+      }
+
+      .chart {
+        border-radius: 20px;
+        background: linear-gradient(180deg, rgba(116, 247, 221, 0.05), rgba(116, 247, 221, 0.01));
+        border: 1px solid rgba(116, 247, 221, 0.08);
+        padding: 14px;
+      }
+
+      svg {
+        width: 100%;
+        height: auto;
+        display: block;
+      }
+
+      .positions {
+        display: grid;
+        gap: 12px;
+      }
+
+      .table-row {
+        display: grid;
+        grid-template-columns: 1.4fr 0.8fr 0.8fr;
+        gap: 12px;
+        padding: 12px 14px;
+        border-radius: 18px;
+        background: rgba(255, 255, 255, 0.02);
+        border: 1px solid rgba(116, 247, 221, 0.06);
+      }
+
+      .table-head {
+        color: rgba(223, 251, 244, 0.5);
+        font-size: 0.82rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .table-cell {
+        display: grid;
+        gap: 4px;
+      }
+
+      .allocation-meter {
+        width: 180px;
+        aspect-ratio: 1;
+        margin: 0 auto 18px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: conic-gradient(var(--cyan) 0 44%, var(--lime) 44% 71%, var(--amber) 71% 90%, rgba(255,255,255,0.12) 90% 100%);
+      }
+
+      .allocation-meter::after {
+        content: "RISK\A LOW";
+        white-space: pre;
+        width: 118px;
+        aspect-ratio: 1;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        text-align: center;
+        background: #081318;
+        color: var(--text);
+        font-family: "IBM Plex Mono", monospace;
+        letter-spacing: 0.12em;
+      }
+
+      .bars {
+        display: grid;
+        gap: 12px;
+      }
+
+      .bar {
+        display: grid;
+        gap: 8px;
+      }
+
+      .bar-label {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+      }
+
+      .track {
+        height: 12px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.05);
+        overflow: hidden;
+      }
+
+      .track span {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+      }
+
+      .alerts,
+      .todo-list {
+        display: grid;
+        gap: 12px;
+      }
+
+      .alert,
+      .todo {
+        padding: 14px 16px;
+        border-radius: 18px;
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid rgba(116, 247, 221, 0.08);
+      }
+
+      .alert.warning {
+        border-color: rgba(255, 189, 89, 0.2);
+      }
+
+      .alert.danger {
+        border-color: rgba(255, 123, 102, 0.22);
+      }
+
+      .footnote {
+        margin-top: 16px;
+        padding-top: 16px;
+        border-top: 1px solid rgba(116, 247, 221, 0.08);
+      }
+
+      .span-2 {
+        grid-column: span 2;
+      }
+
+      @media (max-width: 1180px) {
+        .hero,
+        .grid,
+        .kpi-grid {
+          grid-template-columns: 1fr;
+        }
+
+        .span-2 {
+          grid-column: auto;
+        }
+      }
+
+      @media (max-width: 760px) {
+        .shell {
+          width: min(100%, calc(100% - 12px));
+          margin: 6px auto 16px;
+          padding: 10px;
+          border-radius: 20px;
+        }
+
+        .topbar,
+        .hero,
+        .panel,
+        .signal-card {
+          border-radius: 20px;
+        }
+
+        .topbar,
+        .hero,
+        .panel {
+          padding: 16px;
+        }
+
+        .hero h1 {
+          font-size: 2.2rem;
+        }
+
+        .topbar,
+        .panel-header,
+        .bar-label,
+        .status-row {
+          flex-direction: column;
+          align-items: flex-start;
+        }
+
+        .table-row {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark"></span>
+          <strong>PFM // Command Center</strong>
+        </div>
+        <div class="status-row">
+          <span class="status-chip">SYNC 09:48</span>
+          <span class="status-chip">TWD / USD</span>
+          <span class="status-chip">Phase 1 Focus</span>
+        </div>
+      </header>
+
+      <section class="hero">
+        <div>
+          <div class="nav-pills">
+            <a class="active" href="#">Overview</a>
+            <a href="#">PnL</a>
+            <a href="#">Positions</a>
+            <a href="#">Cashflow</a>
+            <a href="#">Goals</a>
+          </div>
+          <h1>把資產、風險、現金流放進一張控制台</h1>
+          <p>
+            這套方向適合喜歡資料密度、即時感與監控面板的人。
+            尤其如果之後會接即時報價、風險訊號、策略回測，這個視覺語言很容易擴充。
+          </p>
+          <div class="toolbar">
+            <span class="active">Today</span>
+            <span>1W</span>
+            <span>1M</span>
+            <span>YTD</span>
+            <span>Export</span>
+            <span><a href="./index.html" style="color: inherit; text-decoration: none;">Back</a></span>
+          </div>
+        </div>
+
+        <aside class="hero-side">
+          <div class="signal-card">
+            <span class="signal-tag">NET WORTH</span>
+            <strong class="mono">NT$ 4,286,500</strong>
+            <p class="muted">+6.8% MOM · +14.2% YTD</p>
+          </div>
+          <div class="signal-card">
+            <span class="signal-tag">FREE CASH</span>
+            <strong class="mono">NT$ 428,600</strong>
+            <p class="muted">Runway 5.6 months · Burn rate stable</p>
+          </div>
+        </aside>
+      </section>
+
+      <section class="grid">
+        <article class="panel span-2">
+          <div class="panel-header">
+            <div>
+              <small>Performance Matrix</small>
+              <h2>淨值、現金流與風險變化</h2>
+            </div>
+            <div class="toolbar">
+              <span class="active">Portfolio</span>
+              <span>Benchmark</span>
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi">
+              <span>UNREALIZED PNL</span>
+              <strong>+312,460</strong>
+            </div>
+            <div class="kpi">
+              <span>REALIZED PNL</span>
+              <strong>+128,900</strong>
+            </div>
+            <div class="kpi">
+              <span>MAX DRAWDOWN</span>
+              <strong>-5.1%</strong>
+            </div>
+          </div>
+
+          <div class="chart">
+            <svg viewBox="0 0 780 280" aria-hidden="true">
+              <defs>
+                <linearGradient id="commandFill" x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0%" stop-color="#74f7dd" stop-opacity="0.28"></stop>
+                  <stop offset="100%" stop-color="#74f7dd" stop-opacity="0"></stop>
+                </linearGradient>
+              </defs>
+              <line x1="32" y1="230" x2="748" y2="230" stroke="rgba(116,247,221,0.15)" stroke-width="2"></line>
+              <line x1="32" y1="160" x2="748" y2="160" stroke="rgba(116,247,221,0.1)" stroke-dasharray="5 7"></line>
+              <path d="M32 232 C80 224, 130 210, 176 205 C224 200, 278 184, 320 170 C364 156, 416 142, 452 146 C498 151, 530 128, 574 110 C626 88, 685 92, 748 62 L748 246 L32 246 Z" fill="url(#commandFill)"></path>
+              <path d="M32 232 C80 224, 130 210, 176 205 C224 200, 278 184, 320 170 C364 156, 416 142, 452 146 C498 151, 530 128, 574 110 C626 88, 685 92, 748 62" fill="none" stroke="#74f7dd" stroke-width="4.5" stroke-linecap="round"></path>
+              <path d="M32 244 C90 242, 146 238, 196 232 C242 226, 300 218, 350 192 C390 172, 432 170, 476 176 C520 182, 560 162, 608 154 C660 146, 704 138, 748 126" fill="none" stroke="#b9ff6f" stroke-width="4" stroke-linecap="round"></path>
+              <path d="M32 240 C100 238, 150 232, 200 224 C260 216, 312 206, 358 214 C408 223, 452 214, 498 200 C550 184, 610 190, 748 176" fill="none" stroke="#ffbd59" stroke-width="3.5" stroke-dasharray="8 10" stroke-linecap="round"></path>
+            </svg>
+          </div>
+          <p class="footnote">青色代表總資產，綠色代表可投資現金，橘色代表風險權重。這個區塊適合未來接 ECharts 做即時切換。</p>
+        </article>
+
+        <article class="panel">
+          <div class="panel-header">
+            <div>
+              <small>Risk Profile</small>
+              <h3>資產與風險權重</h3>
+            </div>
+          </div>
+          <div class="allocation-meter"></div>
+          <div class="bars">
+            <div class="bar">
+              <div class="bar-label"><span>台股核心</span><span>44%</span></div>
+              <div class="track"><span style="width: 44%; background: var(--cyan);"></span></div>
+            </div>
+            <div class="bar">
+              <div class="bar-label"><span>高股息與保守配置</span><span>27%</span></div>
+              <div class="track"><span style="width: 27%; background: var(--lime);"></span></div>
+            </div>
+            <div class="bar">
+              <div class="bar-label"><span>現金與定存</span><span>19%</span></div>
+              <div class="track"><span style="width: 19%; background: var(--amber);"></span></div>
+            </div>
+          </div>
+        </article>
+
+        <article class="panel span-2">
+          <div class="panel-header">
+            <div>
+              <small>Open Positions</small>
+              <h2>當前持倉快照</h2>
+            </div>
+            <span class="muted mono">4 positions / updated 09:48</span>
+          </div>
+          <div class="positions">
+            <div class="table-row table-head">
+              <div>SYMBOL</div>
+              <div>AVG / LAST</div>
+              <div>PNL</div>
+            </div>
+            <div class="table-row">
+              <div class="table-cell">
+                <strong>2330.TW</strong>
+                <span class="list-meta">TSMC / Core semiconductor</span>
+              </div>
+              <div class="table-cell">
+                <strong>598.30 / 723.00</strong>
+                <span class="list-meta">120 shares</span>
+              </div>
+              <div class="table-cell">
+                <strong style="color: var(--cyan);">+180,400</strong>
+                <span class="list-meta">+20.85%</span>
+              </div>
+            </div>
+            <div class="table-row">
+              <div class="table-cell">
+                <strong>0050.TW</strong>
+                <span class="list-meta">Taiwan 50 ETF</span>
+              </div>
+              <div class="table-cell">
+                <strong>142.60 / 168.62</strong>
+                <span class="list-meta">280 units</span>
+              </div>
+              <div class="table-cell">
+                <strong style="color: var(--cyan);">+72,880</strong>
+                <span class="list-meta">+18.24%</span>
+              </div>
+            </div>
+            <div class="table-row">
+              <div class="table-cell">
+                <strong>AAPL</strong>
+                <span class="list-meta">US growth exposure</span>
+              </div>
+              <div class="table-cell">
+                <strong>182.20 / 199.80</strong>
+                <span class="list-meta">25 shares</span>
+              </div>
+              <div class="table-cell">
+                <strong style="color: var(--cyan);">+31,500</strong>
+                <span class="list-meta">FX adjusted</span>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="panel">
+          <div class="panel-header">
+            <div>
+              <small>Alert Stream</small>
+              <h3>今日提醒</h3>
+            </div>
+          </div>
+          <div class="alerts">
+            <div class="alert warning">
+              <strong>Cash ratio approaching 10%</strong>
+              <p>如果下週繼續加碼，建議先補回預備金緩衝。</p>
+            </div>
+            <div class="alert">
+              <strong>Dividend incoming / 00878</strong>
+              <p>預估下次配息可增加本月被動收入約 NT$ 4,900。</p>
+            </div>
+            <div class="alert danger">
+              <strong>Single sector exposure 52%</strong>
+              <p>半導體占比偏高，適合在後續版本加入風險提示圖層。</p>
+            </div>
+          </div>
+        </article>
+
+        <article class="panel">
+          <div class="panel-header">
+            <div>
+              <small>Goal Queue</small>
+              <h3>年度任務</h3>
+            </div>
+          </div>
+          <div class="todo-list">
+            <div class="todo">
+              <strong class="metric-value">88%</strong>
+              <p>緊急預備金距離目標只差 NT$ 72,000。</p>
+            </div>
+            <div class="todo">
+              <strong class="metric-value">71%</strong>
+              <p>投資帳戶距離年度 450 萬目標仍需增加 NT$ 163,500。</p>
+            </div>
+            <div class="todo">
+              <strong class="metric-value">100%</strong>
+              <p>旅遊基金已完成，可將每月固定存入金額轉去投資。</p>
+            </div>
+          </div>
+        </article>
+      </section>
+    </div>
+  </body>
+</html>

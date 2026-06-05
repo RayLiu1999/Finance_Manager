@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PFM — 現金流</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=Inter+Tight:wght@400;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./shared.css">
+  <style>
+    /* ── SUMMARY STRIP ── */
+    .cf-summary {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      border: var(--border);
+      box-shadow: var(--shadow);
+      margin-bottom: 24px;
+      background: var(--white);
+    }
+
+    .cf-s-block {
+      padding: 24px 28px;
+      border-right: var(--border);
+    }
+
+    .cf-s-block:last-child { border-right: 0; }
+
+    /* ── PAGE LAYOUT ── */
+    .cf-layout {
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      gap: 24px;
+    }
+
+    /* ── MONTHLY BAR CHART ── */
+    .monthly-bar-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 12px;
+      padding: 20px;
+      align-items: end;
+    }
+
+    .month-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .month-bars {
+      display: flex;
+      gap: 4px;
+      align-items: flex-end;
+      height: 140px;
+    }
+
+    .mbar {
+      width: 22px;
+      border: 2px solid var(--ink);
+      position: relative;
+    }
+
+    .mbar.income { background: var(--green); }
+    .mbar.expense { background: var(--red); }
+    .mbar.this-month.income { background: var(--yellow); }
+
+    .month-label {
+      font-family: "DM Mono", monospace;
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      opacity: 0.7;
+    }
+
+    /* ── CATEGORY BARS ── */
+    .cat-row {
+      display: grid;
+      grid-template-columns: 120px minmax(0,1fr) 80px;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 20px;
+      border-bottom: 1.5px solid rgba(10,10,8,0.12);
+    }
+
+    .cat-row:last-child { border-bottom: 0; }
+
+    /* ── TRANSACTION LIST ── */
+    .txn-cols {
+      grid-template-columns: 90px 1.6fr 1fr 1fr 100px;
+    }
+
+    .txn-type {
+      display: inline-block;
+      padding: 3px 8px;
+      font-size: 0.72rem;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      border: 2px solid var(--ink);
+    }
+
+    .txn-income  { background: var(--green);  color: white; }
+    .txn-expense { background: var(--red);    color: white; }
+    .txn-invest  { background: var(--ink);    color: var(--yellow); }
+
+    /* ── ADD FORM ── */
+    .form-grid-cf {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    .form-grid-cf .full { grid-column: 1 / -1; }
+
+    @media (max-width: 1100px) {
+      .cf-layout { grid-template-columns: 1fr; }
+      .cf-summary { grid-template-columns: 1fr 1fr; }
+      .cf-s-block:nth-child(2) { border-right: 0; }
+      .cf-s-block:nth-child(3), .cf-s-block:nth-child(4) { border-top: var(--border); }
+    }
+
+    @media (max-width: 760px) {
+      .cf-summary { grid-template-columns: 1fr 1fr; }
+      .monthly-bar-grid { grid-template-columns: repeat(3,1fr); }
+      .txn-cols { grid-template-columns: 80px 1fr 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="shell">
+
+  <header class="topbar">
+    <a class="brand" href="./dashboard.html">
+      <small>PFM / Neo-Brutalist</small>
+      <strong>PFM Daily</strong>
+    </a>
+    <nav class="topbar-nav">
+      <a href="./dashboard.html">總覽</a>
+      <a href="./portfolio.html">持倉</a>
+      <a class="active" href="./cashflow.html">現金流</a>
+      <a href="./goals.html">目標</a>
+      <a href="./trades.html">交易</a>
+      <a href="./backtest.html">回測</a>
+    </nav>
+    <div class="topbar-status">SYNC 09:48</div>
+  </header>
+
+  <div class="page-header">
+    <h1 class="page-title">現金流</h1>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+      <button class="btn btn-primary" onclick="document.getElementById('add-cf').scrollIntoView({behavior:'smooth'})">+ 記錄</button>
+      <div style="display:flex;gap:0;border:var(--border);box-shadow:var(--shadow-sm);">
+        <button class="btn btn-ghost btn-sm" style="border:0;box-shadow:none;">← 上月</button>
+        <span class="btn btn-primary btn-sm" style="border:0;box-shadow:none;cursor:default;min-width:100px;justify-content:center;">2026 / 05</span>
+        <button class="btn btn-ghost btn-sm" style="border:0;box-shadow:none;opacity:0.4;" disabled>下月 →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SUMMARY STRIP -->
+  <div class="cf-summary">
+    <div class="cf-s-block">
+      <div class="strip-label">本月收入</div>
+      <div class="bebas up" style="font-size:2.8rem;line-height:1;">+101,240</div>
+      <div style="font-size:0.82rem;font-weight:700;margin-top:4px;color:#3a3a32;">↑ 較上月 +5,240</div>
+    </div>
+    <div class="cf-s-block">
+      <div class="strip-label">本月支出</div>
+      <div class="bebas dn" style="font-size:2.8rem;line-height:1;">−40,260</div>
+      <div style="font-size:0.82rem;font-weight:700;margin-top:4px;color:#3a3a32;">↓ 較上月 −3,120</div>
+    </div>
+    <div class="cf-s-block">
+      <div class="strip-label">淨現金流</div>
+      <div class="bebas up" style="font-size:2.8rem;line-height:1;">+60,980</div>
+      <div style="font-size:0.82rem;font-weight:700;margin-top:4px;" class="up">儲蓄率 60.2%</div>
+    </div>
+    <div class="cf-s-block">
+      <div class="strip-label">本月投入投資</div>
+      <div class="bebas" style="font-size:2.8rem;line-height:1;">34,000</div>
+      <div style="font-size:0.82rem;font-weight:700;margin-top:4px;color:#3a3a32;">收入的 33.6%</div>
+    </div>
+  </div>
+
+  <div class="cf-layout">
+
+    <!-- LEFT: CHARTS + TABLE -->
+    <div style="display:flex;flex-direction:column;gap:24px;">
+
+      <!-- MONTHLY BAR CHART -->
+      <div class="panel">
+        <div class="panel-head">
+          <h2>月度收支對比</h2>
+          <div style="display:flex;gap:12px;align-items:center;">
+            <span style="display:flex;align-items:center;gap:6px;font-size:0.8rem;font-weight:700;">
+              <span style="width:12px;height:12px;background:var(--green);border:2px solid var(--ink);display:inline-block;"></span>收入
+            </span>
+            <span style="display:flex;align-items:center;gap:6px;font-size:0.8rem;font-weight:700;">
+              <span style="width:12px;height:12px;background:var(--red);border:2px solid var(--ink);display:inline-block;"></span>支出
+            </span>
+          </div>
+        </div>
+        <div class="monthly-bar-grid">
+          <div class="month-col">
+            <div class="month-bars">
+              <div class="mbar income" style="height:72%;"></div>
+              <div class="mbar expense" style="height:36%;"></div>
+            </div>
+            <span class="month-label">DEC</span>
+          </div>
+          <div class="month-col">
+            <div class="month-bars">
+              <div class="mbar income" style="height:74%;"></div>
+              <div class="mbar expense" style="height:40%;"></div>
+            </div>
+            <span class="month-label">JAN</span>
+          </div>
+          <div class="month-col">
+            <div class="month-bars">
+              <div class="mbar income" style="height:75%;"></div>
+              <div class="mbar expense" style="height:38%;"></div>
+            </div>
+            <span class="month-label">FEB</span>
+          </div>
+          <div class="month-col">
+            <div class="month-bars">
+              <div class="mbar income" style="height:73%;"></div>
+              <div class="mbar expense" style="height:42%;"></div>
+            </div>
+            <span class="month-label">MAR</span>
+          </div>
+          <div class="month-col">
+            <div class="month-bars">
+              <div class="mbar income" style="height:76%;"></div>
+              <div class="mbar expense" style="height:34%;"></div>
+            </div>
+            <span class="month-label">APR</span>
+          </div>
+          <div class="month-col">
+            <div class="month-bars">
+              <div class="mbar income this-month" style="height:78%;border-color:var(--ink);"></div>
+              <div class="mbar expense" style="height:31%;"></div>
+            </div>
+            <span class="month-label" style="opacity:1;font-weight:700;">MAY ◀</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- TRANSACTION LIST -->
+      <div class="panel">
+        <div class="panel-head">
+          <h2>明細紀錄</h2>
+          <span class="tag tag-yellow">05 月</span>
+        </div>
+        <div class="tbl-head txn-cols">
+          <span>日期</span>
+          <span>項目</span>
+          <span>類型</span>
+          <span>分類</span>
+          <span>金額</span>
+        </div>
+
+        <div class="tbl-row txn-cols">
+          <span class="mono" style="font-size:0.85rem;">05/25</span>
+          <span><strong>薪資</strong></span>
+          <span><span class="txn-type txn-income">收入</span></span>
+          <span style="font-size:0.85rem;color:#3a3a32;">薪資</span>
+          <span class="up mono">+96,000</span>
+        </div>
+        <div class="tbl-row txn-cols">
+          <span class="mono" style="font-size:0.85rem;">05/24</span>
+          <span><strong>房租</strong></span>
+          <span><span class="txn-type txn-expense">支出</span></span>
+          <span style="font-size:0.85rem;color:#3a3a32;">居住</span>
+          <span class="dn mono">−27,800</span>
+        </div>
+        <div class="tbl-row txn-cols">
+          <span class="mono" style="font-size:0.85rem;">05/20</span>
+          <span><strong>ETF 股利</strong><br><span style="font-size:0.78rem;color:#6a6a58;">00878</span></span>
+          <span><span class="txn-type txn-income">收入</span></span>
+          <span style="font-size:0.85rem;color:#3a3a32;">投資收益</span>
+          <span class="up mono">+5,240</span>
+        </div>
+        <div class="tbl-row txn-cols">
+          <span class="mono" style="font-size:0.85rem;">05/18</span>
+          <span><strong>買入 2330</strong></span>
+          <span><span class="txn-type txn-invest">投資</span></span>
+          <span style="font-size:0.85rem;color:#3a3a32;">投資支出</span>
+          <span class="mono" style="color:var(--blue);">−34,000</span>
+        </div>
+        <div class="tbl-row txn-cols">
+          <span class="mono" style="font-size:0.85rem;">05/15</span>
+          <span><strong>水電費</strong></span>
+          <span><span class="txn-type txn-expense">支出</span></span>
+          <span style="font-size:0.85rem;color:#3a3a32;">生活費用</span>
+          <span class="dn mono">−3,480</span>
+        </div>
+        <div class="tbl-row txn-cols">
+          <span class="mono" style="font-size:0.85rem;">05/10</span>
+          <span><strong>餐飲</strong></span>
+          <span><span class="txn-type txn-expense">支出</span></span>
+          <span style="font-size:0.85rem;color:#3a3a32;">飲食</span>
+          <span class="dn mono">−8,980</span>
+        </div>
+        <div class="tbl-row txn-cols">
+          <span class="mono" style="font-size:0.85rem;">05/05</span>
+          <span><strong>交通費</strong></span>
+          <span><span class="txn-type txn-expense">支出</span></span>
+          <span style="font-size:0.85rem;color:#3a3a32;">交通</span>
+          <span class="dn mono">−2,400</span>
+        </div>
+        <div class="tbl-row txn-cols">
+          <span class="mono" style="font-size:0.85rem;">05/01</span>
+          <span><strong>自由工作收入</strong></span>
+          <span><span class="txn-type txn-income">收入</span></span>
+          <span style="font-size:0.85rem;color:#3a3a32;">兼職</span>
+          <span class="up mono">+8,400</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: CATEGORY + ADD FORM -->
+    <div style="display:flex;flex-direction:column;gap:24px;">
+
+      <!-- CATEGORY BREAKDOWN -->
+      <div class="panel">
+        <div class="panel-head"><h2>支出分類</h2><span class="tag tag-yellow">本月</span></div>
+        <div style="padding:16px 0;">
+          <div class="cat-row">
+            <span style="font-weight:900;font-size:0.88rem;text-transform:uppercase;">居住</span>
+            <div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                <span class="mono" style="font-size:0.8rem;">NT$27,800</span>
+                <span class="mono" style="font-size:0.8rem;">69%</span>
+              </div>
+              <div class="progress-track" style="height:12px;">
+                <div class="progress-fill alert" style="width:69%;"></div>
+              </div>
+            </div>
+            <span></span>
+          </div>
+          <div class="cat-row">
+            <span style="font-weight:900;font-size:0.88rem;text-transform:uppercase;">飲食</span>
+            <div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                <span class="mono" style="font-size:0.8rem;">NT$8,980</span>
+                <span class="mono" style="font-size:0.8rem;">22%</span>
+              </div>
+              <div class="progress-track" style="height:12px;">
+                <div class="progress-fill" style="width:22%;background:var(--ink);"></div>
+              </div>
+            </div>
+            <span></span>
+          </div>
+          <div class="cat-row">
+            <span style="font-weight:900;font-size:0.88rem;text-transform:uppercase;">交通</span>
+            <div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                <span class="mono" style="font-size:0.8rem;">NT$2,400</span>
+                <span class="mono" style="font-size:0.8rem;">6%</span>
+              </div>
+              <div class="progress-track" style="height:12px;">
+                <div class="progress-fill" style="width:6%;background:var(--yellow);"></div>
+              </div>
+            </div>
+            <span></span>
+          </div>
+          <div class="cat-row">
+            <span style="font-weight:900;font-size:0.88rem;text-transform:uppercase;">水電</span>
+            <div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                <span class="mono" style="font-size:0.8rem;">NT$3,480</span>
+                <span class="mono" style="font-size:0.8rem;">9%</span>
+              </div>
+              <div class="progress-track" style="height:12px;">
+                <div class="progress-fill" style="width:9%;background:var(--green);"></div>
+              </div>
+            </div>
+            <span></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- SAVINGS RATE GAUGE -->
+      <div class="panel">
+        <div class="panel-head"><h2>儲蓄率趨勢</h2></div>
+        <div style="padding:20px;display:grid;gap:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-family:'DM Mono',monospace;font-size:0.75rem;text-transform:uppercase;letter-spacing:0.1em;opacity:0.7;">本月</span>
+            <span class="bebas up" style="font-size:1.6rem;line-height:1;">60.2%</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill done" style="width:60.2%;"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-family:'DM Mono',monospace;font-size:0.75rem;text-transform:uppercase;letter-spacing:0.1em;opacity:0.7;">上月</span>
+            <span class="bebas" style="font-size:1.6rem;line-height:1;">54.8%</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" style="width:54.8%;"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-family:'DM Mono',monospace;font-size:0.75rem;text-transform:uppercase;letter-spacing:0.1em;opacity:0.7;">年均</span>
+            <span class="bebas" style="font-size:1.6rem;line-height:1;">57.1%</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" style="width:57.1%;background:var(--blue);"></div>
+          </div>
+          <div style="padding:12px;border:2px solid var(--green);background:rgba(13,138,62,0.06);margin-top:4px;">
+            <div style="font-size:0.8rem;font-weight:900;color:var(--green);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px;">目標 50% 以上</div>
+            <div style="font-size:0.82rem;line-height:1.5;color:#3a3a32;">本月達標，維持良好儲蓄習慣。年化可投入約 NT$73 萬。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ADD CASHFLOW FORM -->
+      <div class="panel" id="add-cf">
+        <div class="panel-head"><h2>新增記錄</h2><span class="tag tag-black">手動</span></div>
+        <div class="panel-body">
+          <div class="form-grid-cf">
+            <div class="form-group full">
+              <label class="form-label">項目名稱</label>
+              <input class="form-input" type="text" placeholder="薪資、房租、餐飲…">
+            </div>
+            <div class="form-group">
+              <label class="form-label">類型</label>
+              <select class="form-select">
+                <option>收入</option>
+                <option>支出</option>
+                <option>投資</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">分類</label>
+              <select class="form-select">
+                <option>薪資</option>
+                <option>居住</option>
+                <option>飲食</option>
+                <option>交通</option>
+                <option>投資</option>
+                <option>其他</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">日期</label>
+              <input class="form-input" type="date" value="2026-05-28">
+            </div>
+            <div class="form-group">
+              <label class="form-label">金額 (TWD)</label>
+              <input class="form-input" type="number" placeholder="0">
+            </div>
+            <div class="form-group full">
+              <label class="form-label">備註（選填）</label>
+              <input class="form-input" type="text" placeholder="備忘…">
+            </div>
+          </div>
+          <button class="btn btn-primary" style="width:100%;margin-top:16px;justify-content:center;">確認新增</button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="footnote">
+    <span>現金流數據為手動輸入 · 儲蓄率 = 淨現金流 / 總收入 · 投資支出不計入支出</span>
+    <a href="../index.html">← 返回設計總覽</a>
+  </div>
+
+</div>
+</body>
+</html>

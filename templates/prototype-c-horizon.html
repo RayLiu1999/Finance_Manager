@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Prototype C - Horizon Planner</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+      :root {
+        --bg: #f8f4ee;
+        --text: #1f2c38;
+        --muted: #60707f;
+        --panel: rgba(255, 255, 255, 0.76);
+        --line: rgba(31, 44, 56, 0.08);
+        --peach: #f6b88a;
+        --orange: #e77b4b;
+        --sky: #9ec7f6;
+        --mint: #9ce2cf;
+        --ink: #163042;
+        --shadow: 0 24px 80px rgba(71, 84, 100, 0.12);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: "Public Sans", "PingFang TC", sans-serif;
+        color: var(--text);
+        background:
+          radial-gradient(circle at top left, rgba(246, 184, 138, 0.45), transparent 28%),
+          radial-gradient(circle at bottom right, rgba(158, 199, 246, 0.42), transparent 28%),
+          linear-gradient(180deg, #fff9f2 0%, #f6f1ea 100%);
+      }
+
+      .shell {
+        width: min(1380px, calc(100% - 36px));
+        margin: 18px auto 36px;
+      }
+
+      .hero,
+      .card,
+      .menu,
+      .footer-card {
+        border: 1px solid var(--line);
+        background: var(--panel);
+        backdrop-filter: blur(14px);
+        box-shadow: var(--shadow);
+      }
+
+      .menu {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 18px 22px;
+        border-radius: 24px;
+        margin-bottom: 18px;
+      }
+
+      .menu strong {
+        font-size: 1.1rem;
+      }
+
+      .menu nav,
+      .chips,
+      .quick-stats {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+
+      .menu nav a,
+      .chip,
+      .stat-badge {
+        padding: 10px 14px;
+        border-radius: 999px;
+        text-decoration: none;
+        color: var(--muted);
+        background: rgba(255, 255, 255, 0.72);
+        border: 1px solid rgba(31, 44, 56, 0.08);
+      }
+
+      .menu nav a.active,
+      .chip.active {
+        background: var(--ink);
+        color: #fffaf4;
+      }
+
+      .hero {
+        display: grid;
+        grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
+        gap: 20px;
+        padding: 28px;
+        border-radius: 34px;
+        margin-bottom: 18px;
+        overflow: hidden;
+        position: relative;
+      }
+
+      .hero::before,
+      .hero::after {
+        content: "";
+        position: absolute;
+        border-radius: 999px;
+        pointer-events: none;
+      }
+
+      .hero::before {
+        width: 260px;
+        height: 260px;
+        right: -90px;
+        top: -80px;
+        background: rgba(246, 184, 138, 0.36);
+      }
+
+      .hero::after {
+        width: 220px;
+        height: 220px;
+        left: -90px;
+        bottom: -110px;
+        background: rgba(156, 226, 207, 0.34);
+      }
+
+      .hero-content,
+      .hero-side {
+        position: relative;
+        z-index: 1;
+      }
+
+      .eyebrow {
+        display: inline-flex;
+        margin-bottom: 16px;
+        padding: 8px 12px;
+        border-radius: 999px;
+        background: rgba(231, 123, 75, 0.12);
+        color: var(--orange);
+        font-size: 0.84rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      h1 {
+        margin: 0 0 14px;
+        font-family: "Fraunces", serif;
+        font-size: clamp(2.8rem, 5vw, 4.8rem);
+        line-height: 0.95;
+        letter-spacing: -0.04em;
+      }
+
+      .hero-content p,
+      .card p,
+      .muted,
+      .detail,
+      .footer-card {
+        color: var(--muted);
+        line-height: 1.76;
+      }
+
+      .quick-stats {
+        margin-top: 22px;
+      }
+
+      .stat-badge strong {
+        display: block;
+        color: var(--text);
+        font-size: 1.1rem;
+      }
+
+      .hero-side {
+        display: grid;
+        gap: 16px;
+      }
+
+      .hero-stack {
+        display: grid;
+        grid-template-columns: 170px minmax(0, 1fr);
+        gap: 16px;
+        align-items: center;
+      }
+
+      .goal-ring {
+        width: 170px;
+        aspect-ratio: 1;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: conic-gradient(var(--orange) 0 72%, rgba(231, 123, 75, 0.12) 72% 100%);
+      }
+
+      .goal-ring::after {
+        content: "72%\A 完成";
+        white-space: pre;
+        width: 116px;
+        aspect-ratio: 1;
+        display: grid;
+        place-items: center;
+        text-align: center;
+        border-radius: 50%;
+        background: #fff7f0;
+        color: var(--ink);
+        font-weight: 700;
+      }
+
+      .hero-callout,
+      .mini-card,
+      .card {
+        border-radius: 28px;
+      }
+
+      .hero-callout {
+        padding: 20px;
+        background: linear-gradient(160deg, rgba(255,255,255,0.8), rgba(255,247,240,0.94));
+        border: 1px solid rgba(31, 44, 56, 0.06);
+      }
+
+      .hero-callout strong,
+      .mini-card strong,
+      .card strong,
+      .money {
+        color: var(--text);
+      }
+
+      .hero-callout strong {
+        display: block;
+        font-size: 1.7rem;
+        margin-bottom: 10px;
+      }
+
+      .mini-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 18px;
+        margin-bottom: 18px;
+      }
+
+      .mini-card {
+        padding: 22px;
+        background: rgba(255, 255, 255, 0.72);
+        border: 1px solid var(--line);
+        box-shadow: var(--shadow);
+      }
+
+      .mini-card span {
+        display: block;
+        margin-bottom: 10px;
+        color: var(--orange);
+        font-size: 0.82rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .mini-card strong {
+        display: block;
+        font-size: 1.6rem;
+      }
+
+      .layout {
+        display: grid;
+        grid-template-columns: 1.05fr 0.95fr;
+        gap: 18px;
+      }
+
+      .column {
+        display: grid;
+        gap: 18px;
+      }
+
+      .card {
+        padding: 24px;
+      }
+
+      .card-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+
+      .card-header h2,
+      .card-header h3 {
+        margin: 8px 0 0;
+        font-size: 1.35rem;
+      }
+
+      .card-header small {
+        color: var(--orange);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .budget-chart {
+        display: grid;
+        gap: 16px;
+      }
+
+      .wave {
+        width: 100%;
+        display: block;
+      }
+
+      .cashflow-list,
+      .portfolio-list,
+      .goal-list,
+      .routine-list {
+        display: grid;
+        gap: 14px;
+      }
+
+      .item,
+      .routine {
+        padding: 14px 16px;
+        border-radius: 20px;
+        background: rgba(255, 255, 255, 0.74);
+        border: 1px solid rgba(31, 44, 56, 0.06);
+      }
+
+      .item-head,
+      .routine-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 6px;
+      }
+
+      .item-tag {
+        padding: 6px 10px;
+        border-radius: 999px;
+        background: rgba(156, 226, 207, 0.24);
+        color: var(--ink);
+        font-size: 0.82rem;
+      }
+
+      .progress-track {
+        margin-top: 12px;
+        height: 10px;
+        border-radius: 999px;
+        overflow: hidden;
+        background: rgba(31, 44, 56, 0.08);
+      }
+
+      .progress-track span {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, var(--orange), var(--sky));
+      }
+
+      .footer-card {
+        margin-top: 18px;
+        padding: 18px 22px;
+        border-radius: 24px;
+      }
+
+      @media (max-width: 1180px) {
+        .hero,
+        .layout,
+        .mini-grid {
+          grid-template-columns: 1fr;
+        }
+
+        .hero-stack {
+          grid-template-columns: 1fr;
+          justify-items: start;
+        }
+      }
+
+      @media (max-width: 760px) {
+        .shell {
+          width: min(100%, calc(100% - 16px));
+          margin: 8px auto 20px;
+        }
+
+        .menu,
+        .hero,
+        .card,
+        .mini-card,
+        .footer-card,
+        .hero-callout {
+          border-radius: 22px;
+        }
+
+        .menu,
+        .hero,
+        .card,
+        .mini-card,
+        .footer-card {
+          padding: 18px;
+        }
+
+        .menu,
+        .card-header,
+        .item-head,
+        .routine-head {
+          flex-direction: column;
+          align-items: flex-start;
+        }
+
+        h1 {
+          font-size: 2.6rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <header class="menu">
+        <strong>PFM Horizon Planner</strong>
+        <nav>
+          <a class="active" href="#">總覽</a>
+          <a href="#">現金流</a>
+          <a href="#">持倉</a>
+          <a href="#">目標</a>
+          <a href="./index.html">返回</a>
+        </nav>
+      </header>
+
+      <section class="hero">
+        <div class="hero-content">
+          <span class="eyebrow">Style 03 / Warm planning</span>
+          <h1>把投資和生活規劃放在同一個財務畫面裡</h1>
+          <p>
+            這套方向比前兩版更親和，適合把「淨值成長、每月支出、儲蓄目標」一起呈現。
+            如果你的產品想兼顧投資追蹤和日常財務管理，這一套會更自然。
+          </p>
+          <div class="quick-stats">
+            <div class="stat-badge">
+              <strong>NT$ 4,286,500</strong>
+              <span>目前總資產</span>
+            </div>
+            <div class="stat-badge">
+              <strong>+ NT$ 48,200</strong>
+              <span>本月淨現金流</span>
+            </div>
+            <div class="stat-badge">
+              <strong>3 / 4</strong>
+              <span>已達成目標</span>
+            </div>
+          </div>
+        </div>
+
+        <aside class="hero-side">
+          <div class="hero-stack">
+            <div class="goal-ring"></div>
+            <div class="hero-callout">
+              <strong>今年投資帳戶目標已完成 72%</strong>
+              <p>按照目前速度，再維持 4.5 個月的月平均投入，就有機會提前達到 NT$ 450 萬。</p>
+            </div>
+          </div>
+          <div class="chips">
+            <span class="chip active">Goal-first</span>
+            <span class="chip">Mobile friendly</span>
+            <span class="chip">Cashflow aware</span>
+          </div>
+        </aside>
+      </section>
+
+      <section class="mini-grid">
+        <article class="mini-card">
+          <span>未實現損益</span>
+          <strong>+ NT$ 312,460</strong>
+          <p class="muted">投資部位維持穩定上升。</p>
+        </article>
+        <article class="mini-card">
+          <span>生活支出</span>
+          <strong>NT$ 47,800</strong>
+          <p class="muted">低於本月預算 8%。</p>
+        </article>
+        <article class="mini-card">
+          <span>被動收入</span>
+          <strong>NT$ 9,740</strong>
+          <p class="muted">本月股利與利息合計。</p>
+        </article>
+        <article class="mini-card">
+          <span>現金緩衝</span>
+          <strong>5.6 個月</strong>
+          <p class="muted">維持健康安全區間。</p>
+        </article>
+      </section>
+
+      <section class="layout">
+        <div class="column">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <small>Monthly balance</small>
+                <h2>收入、支出與投資投入的月度節奏</h2>
+              </div>
+              <span class="chip">May overview</span>
+            </div>
+            <div class="budget-chart">
+              <svg class="wave" viewBox="0 0 760 250" aria-hidden="true">
+                <defs>
+                  <linearGradient id="waveFill" x1="0" x2="0" y1="0" y2="1">
+                    <stop offset="0%" stop-color="#9ec7f6" stop-opacity="0.32"></stop>
+                    <stop offset="100%" stop-color="#9ec7f6" stop-opacity="0"></stop>
+                  </linearGradient>
+                </defs>
+                <line x1="30" y1="210" x2="730" y2="210" stroke="rgba(31,44,56,0.14)" stroke-width="2"></line>
+                <path d="M30 215 C90 200, 144 190, 198 174 C250 160, 298 170, 340 152 C392 129, 442 138, 492 126 C548 112, 602 84, 730 74 L730 228 L30 228 Z" fill="url(#waveFill)"></path>
+                <path d="M30 215 C90 200, 144 190, 198 174 C250 160, 298 170, 340 152 C392 129, 442 138, 492 126 C548 112, 602 84, 730 74" fill="none" stroke="#9ec7f6" stroke-width="5" stroke-linecap="round"></path>
+                <path d="M30 224 C98 220, 146 214, 190 205 C248 194, 302 188, 344 176 C392 162, 440 168, 492 164 C546 160, 614 142, 730 134" fill="none" stroke="#e77b4b" stroke-width="4" stroke-linecap="round"></path>
+              </svg>
+              <p>
+                藍色代表淨值累積，橘色代表每月固定支出。這個版本刻意把資訊圖表做得比較柔和，讓投資與生活財務看起來屬於同一個系統。
+              </p>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <small>Cashflow rhythm</small>
+                <h3>最近現金流與日常分類</h3>
+              </div>
+              <span class="chip">Auto-categorized</span>
+            </div>
+            <div class="cashflow-list">
+              <div class="item">
+                <div class="item-head">
+                  <strong>薪資入帳</strong>
+                  <span class="item-tag">收入</span>
+                </div>
+                <div class="money">+ NT$ 96,000</div>
+                <div class="detail">05/25 · 固定收入 · 已自動分配 28% 進投資帳戶</div>
+              </div>
+              <div class="item">
+                <div class="item-head">
+                  <strong>房租與生活費</strong>
+                  <span class="item-tag">支出</span>
+                </div>
+                <div class="money">- NT$ 27,800</div>
+                <div class="detail">05/24 · 固定支出 · 低於預算 NT$ 2,200</div>
+              </div>
+              <div class="item">
+                <div class="item-head">
+                  <strong>ETF 股利</strong>
+                  <span class="item-tag">被動收入</span>
+                </div>
+                <div class="money">+ NT$ 5,240</div>
+                <div class="detail">05/20 · 已設定自動轉入旅遊基金</div>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="column">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <small>Portfolio snapshot</small>
+                <h3>持倉與目前貢獻度</h3>
+              </div>
+            </div>
+            <div class="portfolio-list">
+              <div class="item">
+                <div class="item-head">
+                  <strong>2330 台積電</strong>
+                  <span class="item-tag">核心部位</span>
+                </div>
+                <div class="money">+ NT$ 180,400</div>
+                <div class="detail">120 股 · 均價 NT$ 598.30 · 現價 NT$ 723.00</div>
+              </div>
+              <div class="item">
+                <div class="item-head">
+                  <strong>0050 元大台灣 50</strong>
+                  <span class="item-tag">穩定成長</span>
+                </div>
+                <div class="money">+ NT$ 72,880</div>
+                <div class="detail">280 股 · 長期定投 · 月月買入</div>
+              </div>
+              <div class="item">
+                <div class="item-head">
+                  <strong>00878 國泰永續高股息</strong>
+                  <span class="item-tag">現金流</span>
+                </div>
+                <div class="money">+ NT$ 27,680</div>
+                <div class="detail">股利導向配置，輔助每月現金流穩定。</div>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <small>Goals in motion</small>
+                <h3>財務目標追蹤</h3>
+              </div>
+            </div>
+            <div class="goal-list">
+              <div class="item">
+                <div class="item-head">
+                  <strong>緊急預備金</strong>
+                  <span>88%</span>
+                </div>
+                <div class="detail">目標 NT$ 600,000，距離完成還差 NT$ 72,000。</div>
+                <div class="progress-track"><span style="width: 88%"></span></div>
+              </div>
+              <div class="item">
+                <div class="item-head">
+                  <strong>旅遊基金</strong>
+                  <span>100%</span>
+                </div>
+                <div class="detail">已完成，下一步可改成海外投資基金。</div>
+                <div class="progress-track"><span style="width: 100%"></span></div>
+              </div>
+              <div class="item">
+                <div class="item-head">
+                  <strong>年度投資帳戶 450 萬</strong>
+                  <span>72%</span>
+                </div>
+                <div class="detail">目前進度穩定，若加碼節奏不變有機會提早完成。</div>
+                <div class="progress-track"><span style="width: 72%"></span></div>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <small>Suggested routine</small>
+                <h3>今天可以做的三件事</h3>
+              </div>
+            </div>
+            <div class="routine-list">
+              <div class="routine">
+                <div class="routine-head">
+                  <strong>檢查 ETF 配息再投入設定</strong>
+                  <span class="item-tag">5 分鐘</span>
+                </div>
+                <div class="detail">把被動收入自動分流到下一個目標，減少手動操作。</div>
+              </div>
+              <div class="routine">
+                <div class="routine-head">
+                  <strong>確認本月可投資現金</strong>
+                  <span class="item-tag">10 分鐘</span>
+                </div>
+                <div class="detail">避免現金比率掉太低，保留緊急預備與加碼空間。</div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <div class="footer-card">
+        這個版本更像「生活化資產管理首頁」，如果你想讓產品除了投資以外，也把儲蓄、支出、目標都整合在同一個入口，這套會比較有差異化。
+      </div>
+    </div>
+  </body>
+</html>

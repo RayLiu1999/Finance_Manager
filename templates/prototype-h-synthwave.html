@@ -1,0 +1,745 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Prototype H - Neon Synthwave</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=VT323&family=Share+Tech+Mono&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg:     #0d0021;
+      --panel:  rgba(255,255,255,0.04);
+      --border: rgba(255,45,120,0.3);
+      --pink:   #ff2d78;
+      --cyan:   #00f5ff;
+      --yellow: #ffe500;
+      --green:  #39ff72;
+      --white:  #f0e6ff;
+      --mid:    rgba(240,230,255,0.5);
+      --faint:  rgba(240,230,255,0.18);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--white);
+      font-family: "Rajdhani", "PingFang TC", sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+      position: relative;
+    }
+
+    /* ── SCANLINE OVERLAY ── */
+    body::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        to bottom,
+        transparent 0px,
+        transparent 3px,
+        rgba(0,0,0,0.06) 3px,
+        rgba(0,0,0,0.06) 4px
+      );
+      pointer-events: none;
+      z-index: 1000;
+    }
+
+    /* ── GRID FLOOR ── */
+    .floor {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 38vh;
+      pointer-events: none;
+      z-index: 0;
+      perspective: 300px;
+      overflow: hidden;
+    }
+
+    .floor-inner {
+      width: 200%;
+      height: 100%;
+      margin-left: -50%;
+      background:
+        linear-gradient(to bottom, transparent 0%, rgba(255,45,120,0.15) 100%),
+        repeating-linear-gradient(
+          to right,
+          rgba(255,45,120,0.35) 0px, rgba(255,45,120,0.35) 1px,
+          transparent 1px, transparent 40px
+        ),
+        repeating-linear-gradient(
+          to bottom,
+          rgba(255,45,120,0.35) 0px, rgba(255,45,120,0.35) 1px,
+          transparent 1px, transparent 40px
+        );
+      transform: rotateX(60deg);
+      transform-origin: bottom center;
+    }
+
+    /* ── STARS ── */
+    .stars {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background:
+        radial-gradient(1px 1px at 12% 8%,  rgba(255,255,255,0.7) 0%, transparent 100%),
+        radial-gradient(1px 1px at 28% 15%, rgba(0,245,255,0.6)  0%, transparent 100%),
+        radial-gradient(1px 1px at 45% 6%,  rgba(255,255,255,0.5) 0%, transparent 100%),
+        radial-gradient(1px 1px at 62% 22%, rgba(255,229,0,0.6)   0%, transparent 100%),
+        radial-gradient(1px 1px at 75% 10%, rgba(255,255,255,0.8) 0%, transparent 100%),
+        radial-gradient(1px 1px at 88% 18%, rgba(0,245,255,0.5)  0%, transparent 100%),
+        radial-gradient(1px 1px at 5%  35%, rgba(255,255,255,0.4) 0%, transparent 100%),
+        radial-gradient(1px 1px at 90% 28%, rgba(255,45,120,0.6)  0%, transparent 100%),
+        radial-gradient(1px 1px at 34% 42%, rgba(255,255,255,0.3) 0%, transparent 100%),
+        radial-gradient(1px 1px at 55% 30%, rgba(0,245,255,0.4)  0%, transparent 100%);
+    }
+
+    /* ── LAYOUT ── */
+    .shell {
+      position: relative;
+      z-index: 10;
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 0 24px 80px;
+    }
+
+    /* ── HEADER ── */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 0;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 28px;
+      gap: 12px;
+    }
+
+    .logo {
+      font-family: "VT323", monospace;
+      font-size: 1.8rem;
+      letter-spacing: 0.06em;
+      color: var(--cyan);
+      text-shadow: 0 0 16px var(--cyan), 0 0 32px rgba(0,245,255,0.4);
+    }
+
+    .logo span { color: var(--pink); text-shadow: 0 0 16px var(--pink); }
+
+    .header-nav {
+      display: flex;
+      gap: 0;
+    }
+
+    .header-nav a {
+      padding: 8px 18px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--mid);
+      text-decoration: none;
+      border: 1px solid transparent;
+      transition: all 0.2s;
+      position: relative;
+    }
+
+    .header-nav a.active {
+      color: var(--cyan);
+      border-color: rgba(0,245,255,0.3);
+      text-shadow: 0 0 10px var(--cyan);
+      background: rgba(0,245,255,0.05);
+    }
+
+    .header-nav a:hover:not(.active) {
+      color: var(--white);
+      border-color: rgba(255,255,255,0.1);
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-family: "Share Tech Mono", monospace;
+      font-size: 0.82rem;
+    }
+
+    .status-pill {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border: 1px solid var(--border);
+      background: rgba(255,45,120,0.05);
+      border-radius: 4px;
+      color: var(--pink);
+    }
+
+    .pulse-dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--pink);
+      box-shadow: 0 0 8px var(--pink);
+      animation: blink 1.2s infinite;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.2; }
+    }
+
+    /* ── HERO KPI ROW ── */
+    .kpi-row {
+      display: grid;
+      grid-template-columns: 2fr repeat(3, 1fr);
+      gap: 2px;
+      margin-bottom: 2px;
+    }
+
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--faint);
+      padding: 28px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .kpi::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      background: linear-gradient(to right, transparent, var(--pink), transparent);
+    }
+
+    .kpi.cyan::before  { background: linear-gradient(to right, transparent, var(--cyan),   transparent); }
+    .kpi.yellow::before { background: linear-gradient(to right, transparent, var(--yellow), transparent); }
+    .kpi.green::before  { background: linear-gradient(to right, transparent, var(--green),  transparent); }
+
+    .kpi-tag {
+      font-family: "Share Tech Mono", monospace;
+      font-size: 0.72rem;
+      color: var(--mid);
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+      display: block;
+    }
+
+    .kpi-main {
+      font-family: "VT323", monospace;
+      font-size: clamp(2.8rem, 4vw, 5rem);
+      line-height: 0.9;
+      letter-spacing: 0.02em;
+    }
+
+    .kpi-main.pink   { color: var(--pink);   text-shadow: 0 0 20px var(--pink);   }
+    .kpi-main.cyan   { color: var(--cyan);   text-shadow: 0 0 20px var(--cyan);   }
+    .kpi-main.yellow { color: var(--yellow); text-shadow: 0 0 20px var(--yellow); }
+    .kpi-main.green  { color: var(--green);  text-shadow: 0 0 20px var(--green);  }
+
+    .kpi-sub {
+      font-family: "Share Tech Mono", monospace;
+      font-size: 0.78rem;
+      color: var(--mid);
+      margin-top: 8px;
+    }
+
+    /* ── MAIN GRID ── */
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr 320px;
+      gap: 2px;
+      margin-top: 2px;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--faint);
+      padding: 24px;
+      position: relative;
+    }
+
+    .panel-title {
+      font-family: "VT323", monospace;
+      font-size: 1.6rem;
+      letter-spacing: 0.06em;
+      color: var(--cyan);
+      text-shadow: 0 0 10px rgba(0,245,255,0.5);
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .panel-title::before {
+      content: "▶";
+      font-size: 0.8rem;
+      color: var(--pink);
+      text-shadow: 0 0 8px var(--pink);
+    }
+
+    /* chart */
+    .chart-area {
+      width: 100%;
+      position: relative;
+    }
+
+    /* holds */
+    .hold-row {
+      display: grid;
+      grid-template-columns: 1fr auto auto;
+      align-items: center;
+      gap: 16px;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--faint);
+      font-family: "Rajdhani", sans-serif;
+    }
+
+    .hold-row:last-child { border-bottom: 0; }
+
+    .hold-sym {
+      font-weight: 700;
+      font-size: 0.96rem;
+      letter-spacing: 0.04em;
+    }
+
+    .hold-sub {
+      font-size: 0.76rem;
+      color: var(--mid);
+      font-family: "Share Tech Mono", monospace;
+    }
+
+    .hold-bar {
+      width: 70px;
+      height: 4px;
+      background: rgba(255,255,255,0.08);
+      border-radius: 0;
+    }
+
+    .hold-fill { height: 100%; }
+
+    .hold-pnl {
+      font-family: "Share Tech Mono", monospace;
+      font-size: 0.86rem;
+      font-weight: 700;
+      min-width: 80px;
+      text-align: right;
+    }
+
+    .up  { color: var(--green);  text-shadow: 0 0 8px rgba(57,255,114,0.6); }
+    .dn  { color: var(--pink);   text-shadow: 0 0 8px rgba(255,45,120,0.6); }
+
+    /* side panel */
+    .side-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    /* goals panel */
+    .goal {
+      padding: 12px 0;
+      border-bottom: 1px solid var(--faint);
+    }
+
+    .goal:last-child { border-bottom: 0; }
+
+    .goal-top {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      font-size: 0.9rem;
+      font-weight: 700;
+    }
+
+    .goal-pct {
+      font-family: "Share Tech Mono", monospace;
+      color: var(--cyan);
+      text-shadow: 0 0 8px rgba(0,245,255,0.5);
+    }
+
+    .goal-track {
+      height: 6px;
+      background: rgba(255,255,255,0.07);
+      position: relative;
+    }
+
+    .goal-fill {
+      height: 100%;
+      background: linear-gradient(to right, var(--cyan), var(--pink));
+      box-shadow: 0 0 8px rgba(0,245,255,0.5);
+      transition: width 0.6s ease;
+    }
+
+    .goal-fill.done { background: var(--green); box-shadow: 0 0 8px rgba(57,255,114,0.5); }
+
+    /* alerts / cashflow */
+    .cf-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--faint);
+      font-size: 0.88rem;
+    }
+
+    .cf-row:last-child { border-bottom: 0; }
+
+    .cf-marker {
+      font-family: "VT323", monospace;
+      font-size: 1rem;
+      width: 20px;
+      text-align: center;
+    }
+
+    .cf-name { flex: 1; font-weight: 600; }
+
+    .cf-amt {
+      font-family: "Share Tech Mono", monospace;
+      font-size: 0.82rem;
+      min-width: 80px;
+      text-align: right;
+    }
+
+    /* allocation bar chart */
+    .alloc-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 9px 0;
+      border-bottom: 1px solid var(--faint);
+      font-size: 0.88rem;
+    }
+
+    .alloc-row:last-child { border-bottom: 0; }
+    .alloc-name { width: 110px; font-weight: 600; flex-shrink: 0; }
+    .alloc-bar  { flex: 1; height: 8px; background: rgba(255,255,255,0.07); }
+    .alloc-fill { height: 100%; }
+    .alloc-pct  { font-family: "Share Tech Mono", monospace; font-size: 0.78rem; width: 36px; text-align: right; flex-shrink: 0; }
+
+    /* ── TICKER ── */
+    .ticker-wrap {
+      background: rgba(255,45,120,0.1);
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      overflow: hidden;
+      padding: 9px 0;
+      margin-bottom: 2px;
+    }
+
+    .ticker {
+      display: flex;
+      gap: 0;
+      animation: ticker 22s linear infinite;
+      white-space: nowrap;
+    }
+
+    .ticker-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 32px;
+      font-family: "Share Tech Mono", monospace;
+      font-size: 0.82rem;
+      letter-spacing: 0.06em;
+      border-right: 1px solid var(--faint);
+    }
+
+    .ticker-sym { color: var(--yellow); text-shadow: 0 0 8px rgba(255,229,0,0.5); }
+    .ticker-val { color: var(--white); }
+    .ticker-chg { font-weight: 700; }
+
+    @keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+
+    /* ── FOOTER BAR ── */
+    .footer-bar {
+      margin-top: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: "Share Tech Mono", monospace;
+      font-size: 0.78rem;
+      color: var(--mid);
+      padding: 12px 0;
+      border-top: 1px solid var(--faint);
+    }
+
+    .footer-bar a { color: var(--cyan); text-decoration: none; text-shadow: 0 0 8px rgba(0,245,255,0.5); }
+
+    /* ── RESPONSIVE ── */
+    @media (max-width: 1100px) {
+      .main-grid { grid-template-columns: 1fr 1fr; }
+      .side-panel { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; }
+      .kpi-row { grid-template-columns: 1fr 1fr 1fr 1fr; }
+      .kpi.hero { grid-column: span 4; }
+    }
+
+    @media (max-width: 760px) {
+      .shell { padding: 0 12px 60px; }
+      .kpi-row { grid-template-columns: 1fr 1fr; gap: 1px; }
+      .kpi.hero { grid-column: span 2; }
+      .main-grid { grid-template-columns: 1fr; }
+      .side-panel { display: flex; flex-direction: column; }
+      .header-nav { display: none; }
+      .header-right .status-pill ~ * { display: none; }
+      .kpi-main { font-size: 2.5rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="stars"></div>
+  <div class="floor"><div class="floor-inner"></div></div>
+
+  <div class="shell">
+
+    <header class="header">
+      <div class="logo">PFM<span>_</span>SYS</div>
+      <nav class="header-nav">
+        <a href="#" class="active">OVERVIEW</a>
+        <a href="#">HOLDINGS</a>
+        <a href="#">CASHFLOW</a>
+        <a href="#">GOALS</a>
+        <a href="#">BACKTEST</a>
+      </nav>
+      <div class="header-right">
+        <div class="status-pill"><span class="pulse-dot"></span>LIVE</div>
+        <span style="color:var(--mid);">09:48:32</span>
+        <a href="./index.html" style="color:var(--cyan);text-decoration:none;font-size:0.82rem;">← CATALOG</a>
+      </div>
+    </header>
+
+    <!-- TICKER -->
+    <div class="ticker-wrap">
+      <div class="ticker">
+        <!-- set 1 -->
+        <span class="ticker-item"><span class="ticker-sym">2330</span><span class="ticker-val">723.00</span><span class="ticker-chg up">+1.82%</span></span>
+        <span class="ticker-item"><span class="ticker-sym">0050</span><span class="ticker-val">168.62</span><span class="ticker-chg up">+0.74%</span></span>
+        <span class="ticker-item"><span class="ticker-sym">AAPL</span><span class="ticker-val">199.80</span><span class="ticker-chg up">+0.52%</span></span>
+        <span class="ticker-item"><span class="ticker-sym">00878</span><span class="ticker-val">23.14</span><span class="ticker-chg dn">-0.18%</span></span>
+        <span class="ticker-item"><span class="ticker-sym">TWD/USD</span><span class="ticker-val">31.42</span><span class="ticker-chg dn">-0.06%</span></span>
+        <span class="ticker-item"><span class="ticker-sym">TAIEX</span><span class="ticker-val">22,847</span><span class="ticker-chg up">+0.44%</span></span>
+        <span class="ticker-item"><span class="ticker-sym">SPX</span><span class="ticker-val">5,341</span><span class="ticker-chg up">+0.28%</span></span>
+        <!-- set 2 (duplicate for loop) -->
+        <span class="ticker-item"><span class="ticker-sym">2330</span><span class="ticker-val">723.00</span><span class="ticker-chg up">+1.82%</span></span>
+        <span class="ticker-item"><span class="ticker-sym">0050</span><span class="ticker-val">168.62</span><span class="ticker-chg up">+0.74%</span></span>
+        <span class="ticker-item"><span class="ticker-sym">AAPL</span><span class="ticker-val">199.80</span><span class="ticker-chg up">+0.52%</span></span>
+        <span class="ticker-item"><span class="ticker-sym">00878</span><span class="ticker-val">23.14</span><span class="ticker-chg dn">-0.18%</span></span>
+        <span class="ticker-item"><span class="ticker-sym">TWD/USD</span><span class="ticker-val">31.42</span><span class="ticker-chg dn">-0.06%</span></span>
+        <span class="ticker-item"><span class="ticker-sym">TAIEX</span><span class="ticker-val">22,847</span><span class="ticker-chg up">+0.44%</span></span>
+        <span class="ticker-item"><span class="ticker-sym">SPX</span><span class="ticker-val">5,341</span><span class="ticker-chg up">+0.28%</span></span>
+      </div>
+    </div>
+
+    <!-- KPI ROW -->
+    <div class="kpi-row">
+      <div class="kpi hero">
+        <span class="kpi-tag">// NET WORTH</span>
+        <div class="kpi-main pink">NT$ 4,286,500</div>
+        <div class="kpi-sub">▲ +14.2% YTD &nbsp;·&nbsp; +NT$ 537,200 since Jan</div>
+      </div>
+      <div class="kpi cyan">
+        <span class="kpi-tag">// UNREALIZED PNL</span>
+        <div class="kpi-main cyan">+312K</div>
+        <div class="kpi-sub">+7.28% of portfolio</div>
+      </div>
+      <div class="kpi yellow">
+        <span class="kpi-tag">// FREE CASH</span>
+        <div class="kpi-main yellow">428K</div>
+        <div class="kpi-sub">5.6 month runway</div>
+      </div>
+      <div class="kpi green">
+        <span class="kpi-tag">// YTD RETURN</span>
+        <div class="kpi-main green">+14.2%</div>
+        <div class="kpi-sub">vs TAIEX +9.4%</div>
+      </div>
+    </div>
+
+    <!-- MAIN GRID -->
+    <div class="main-grid">
+
+      <!-- LEFT: CHART + HOLDINGS -->
+      <div style="display:flex;flex-direction:column;gap:2px;">
+        <div class="panel">
+          <div class="panel-title">NET WORTH TREND</div>
+          <svg viewBox="0 0 520 180" style="height:150px;width:100%" aria-hidden="true">
+            <defs>
+              <filter id="neon-glow">
+                <feGaussianBlur stdDeviation="3" result="blur"/>
+                <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+              </filter>
+              <linearGradient id="neonFill" x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0%" stop-color="#00f5ff" stop-opacity="0.18"/>
+                <stop offset="100%" stop-color="#00f5ff" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <!-- Axes -->
+            <line x1="30" y1="10" x2="30" y2="160" stroke="rgba(255,255,255,0.1)" stroke-width="1"/>
+            <line x1="30" y1="160" x2="510" y2="160" stroke="rgba(255,255,255,0.1)" stroke-width="1"/>
+            <!-- Grid -->
+            <line x1="30" y1="50"  x2="510" y2="50"  stroke="rgba(255,255,255,0.05)" stroke-width="1" stroke-dasharray="4 6"/>
+            <line x1="30" y1="100" x2="510" y2="100" stroke="rgba(255,255,255,0.05)" stroke-width="1" stroke-dasharray="4 6"/>
+            <!-- Area fill -->
+            <path d="M30 155 C80 145,140 132,198 120 C258 108,306 98,358 86 C416 72,456 78,498 62 L510 62 L510 162 L30 162 Z" fill="url(#neonFill)"/>
+            <!-- Main line -->
+            <path d="M30 155 C80 145,140 132,198 120 C258 108,306 98,358 86 C416 72,456 78,498 62" fill="none" stroke="#00f5ff" stroke-width="2" filter="url(#neon-glow)" stroke-linecap="round"/>
+            <!-- Secondary line -->
+            <path d="M30 158 C80 152,140 144,198 136 C258 128,306 120,358 112 C416 104,456 108,498 98" fill="none" stroke="#ff2d78" stroke-width="1.5" stroke-dasharray="6 6" stroke-linecap="round"/>
+            <!-- Labels -->
+            <text x="30"  y="175" font-size="9" fill="rgba(240,230,255,0.35)" font-family="monospace">DEC</text>
+            <text x="110" y="175" font-size="9" fill="rgba(240,230,255,0.35)" font-family="monospace">JAN</text>
+            <text x="210" y="175" font-size="9" fill="rgba(240,230,255,0.35)" font-family="monospace">FEB</text>
+            <text x="310" y="175" font-size="9" fill="rgba(240,230,255,0.35)" font-family="monospace">MAR</text>
+            <text x="410" y="175" font-size="9" fill="rgba(240,230,255,0.35)" font-family="monospace">APR</text>
+            <text x="490" y="175" font-size="9" fill="rgba(240,230,255,0.35)" font-family="monospace">MAY</text>
+          </svg>
+          <div style="display:flex;gap:16px;font-size:0.8rem;font-family:monospace;color:var(--mid);margin-top:6px;">
+            <span style="color:var(--cyan);text-shadow:0 0 8px rgba(0,245,255,0.5);">— NET WORTH</span>
+            <span style="color:var(--pink);text-shadow:0 0 8px rgba(255,45,120,0.5);">-- PNL</span>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title">OPEN POSITIONS</div>
+          <div class="hold-row">
+            <div><div class="hold-sym" style="color:var(--cyan);text-shadow:0 0 6px rgba(0,245,255,0.5);">2330 台積電</div><div class="hold-sub">120 SH · AVG 598.30 → 723.00</div></div>
+            <div class="hold-bar"><div class="hold-fill" style="width:58%;background:linear-gradient(to right,var(--cyan),var(--pink));"></div></div>
+            <div class="hold-pnl up">+180,400</div>
+          </div>
+          <div class="hold-row">
+            <div><div class="hold-sym" style="color:var(--yellow);text-shadow:0 0 6px rgba(255,229,0,0.5);">0050 元大台灣50</div><div class="hold-sub">280 SH · AVG 142.60 → 168.62</div></div>
+            <div class="hold-bar"><div class="hold-fill" style="width:23%;background:var(--yellow);"></div></div>
+            <div class="hold-pnl up">+72,880</div>
+          </div>
+          <div class="hold-row">
+            <div><div class="hold-sym" style="color:var(--white);">AAPL Apple</div><div class="hold-sub">25 SH · AVG 182.20 → 199.80</div></div>
+            <div class="hold-bar"><div class="hold-fill" style="width:10%;background:var(--green);"></div></div>
+            <div class="hold-pnl up">+31,500</div>
+          </div>
+          <div class="hold-row">
+            <div><div class="hold-sym" style="color:var(--white);">00878 國泰永續</div><div class="hold-sub">600 SH · AVG 21.80 → 23.14</div></div>
+            <div class="hold-bar"><div class="hold-fill" style="width:8%;background:var(--pink);"></div></div>
+            <div class="hold-pnl up">+27,680</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- MIDDLE: ALLOCATION + CASHFLOW -->
+      <div style="display:flex;flex-direction:column;gap:2px;">
+        <div class="panel">
+          <div class="panel-title">ALLOCATION</div>
+          <div class="alloc-row">
+            <span class="alloc-name">台股核心</span>
+            <div class="alloc-bar"><div class="alloc-fill" style="width:44%;background:linear-gradient(to right,var(--cyan),var(--pink));box-shadow:0 0 6px rgba(0,245,255,0.4);"></div></div>
+            <span class="alloc-pct" style="color:var(--cyan);">44%</span>
+          </div>
+          <div class="alloc-row">
+            <span class="alloc-name">高股息 ETF</span>
+            <div class="alloc-bar"><div class="alloc-fill" style="width:18%;background:var(--yellow);box-shadow:0 0 6px rgba(255,229,0,0.4);"></div></div>
+            <span class="alloc-pct" style="color:var(--yellow);">18%</span>
+          </div>
+          <div class="alloc-row">
+            <span class="alloc-name">美股成長</span>
+            <div class="alloc-bar"><div class="alloc-fill" style="width:10%;background:var(--green);box-shadow:0 0 6px rgba(57,255,114,0.4);"></div></div>
+            <span class="alloc-pct" style="color:var(--green);">10%</span>
+          </div>
+          <div class="alloc-row">
+            <span class="alloc-name">現金</span>
+            <div class="alloc-bar"><div class="alloc-fill" style="width:28%;background:rgba(255,255,255,0.25);"></div></div>
+            <span class="alloc-pct">28%</span>
+          </div>
+        </div>
+
+        <div class="panel" style="flex:1;">
+          <div class="panel-title">CASHFLOW</div>
+          <div style="display:flex;gap:24px;margin-bottom:20px;">
+            <div>
+              <div style="font-family:monospace;font-size:0.7rem;color:var(--mid);margin-bottom:4px;">INCOME</div>
+              <div style="font-family:'VT323',monospace;font-size:2.4rem;color:var(--green);text-shadow:0 0 16px rgba(57,255,114,0.6);">+101K</div>
+            </div>
+            <div>
+              <div style="font-family:monospace;font-size:0.7rem;color:var(--mid);margin-bottom:4px;">EXPENSE</div>
+              <div style="font-family:'VT323',monospace;font-size:2.4rem;color:var(--pink);text-shadow:0 0 16px rgba(255,45,120,0.6);">-40K</div>
+            </div>
+          </div>
+          <div class="cf-row">
+            <span class="cf-marker" style="color:var(--green);">IN</span>
+            <span class="cf-name">薪資入帳</span>
+            <span style="font-family:monospace;font-size:0.72rem;color:var(--mid);">05/25</span>
+            <span class="cf-amt up">+96,000</span>
+          </div>
+          <div class="cf-row">
+            <span class="cf-marker" style="color:var(--pink);">OUT</span>
+            <span class="cf-name">房租與生活費</span>
+            <span style="font-family:monospace;font-size:0.72rem;color:var(--mid);">05/24</span>
+            <span class="cf-amt dn">-27,800</span>
+          </div>
+          <div class="cf-row">
+            <span class="cf-marker" style="color:var(--green);">IN</span>
+            <span class="cf-name">ETF 股利</span>
+            <span style="font-family:monospace;font-size:0.72rem;color:var(--mid);">05/20</span>
+            <span class="cf-amt up">+5,240</span>
+          </div>
+          <div class="cf-row">
+            <span class="cf-marker" style="color:var(--pink);">OUT</span>
+            <span class="cf-name">餐飲交通</span>
+            <span style="font-family:monospace;font-size:0.72rem;color:var(--mid);">05/18</span>
+            <span class="cf-amt dn">-12,460</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: GOALS + ALERTS -->
+      <div class="side-panel">
+        <div class="panel">
+          <div class="panel-title">GOALS</div>
+          <div class="goal">
+            <div class="goal-top">
+              <span>緊急預備金</span>
+              <span class="goal-pct">88%</span>
+            </div>
+            <div class="goal-track"><div class="goal-fill" style="width:88%"></div></div>
+          </div>
+          <div class="goal">
+            <div class="goal-top">
+              <span>旅遊基金</span>
+              <span class="goal-pct" style="color:var(--green);text-shadow:0 0 8px rgba(57,255,114,0.5);">100% ✓</span>
+            </div>
+            <div class="goal-track"><div class="goal-fill done" style="width:100%"></div></div>
+          </div>
+          <div class="goal">
+            <div class="goal-top">
+              <span>投資帳戶 450 萬</span>
+              <span class="goal-pct">72%</span>
+            </div>
+            <div class="goal-track"><div class="goal-fill" style="width:72%"></div></div>
+          </div>
+        </div>
+
+        <div class="panel" style="flex:1;">
+          <div class="panel-title" style="color:var(--pink);text-shadow:0 0 10px rgba(255,45,120,0.5);">ALERTS</div>
+          <div style="padding:12px;border:1px solid rgba(255,229,0,0.25);background:rgba(255,229,0,0.04);margin-bottom:8px;">
+            <div style="font-family:monospace;font-size:0.7rem;color:var(--yellow);margin-bottom:4px;">DIVIDEND INCOMING</div>
+            <div style="font-size:0.86rem;color:rgba(240,230,255,0.75);line-height:1.6;">00878 預估 NT$ 4,900 本月配發</div>
+          </div>
+          <div style="padding:12px;border:1px solid rgba(255,45,120,0.25);background:rgba(255,45,120,0.04);">
+            <div style="font-family:monospace;font-size:0.7rem;color:var(--pink);margin-bottom:4px;">CONCENTRATION RISK</div>
+            <div style="font-size:0.86rem;color:rgba(240,230,255,0.75);line-height:1.6;">半導體佔比 52%，建議分散</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="footer-bar">
+      <span>STYLE H · NEON SYNTHWAVE · PFM PROTOTYPE</span>
+      <a href="./index.html">← RETURN TO CATALOG</a>
+    </div>
+
+  </div>
+</body>
+</html>

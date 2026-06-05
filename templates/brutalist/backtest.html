@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PFM — 策略回測</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=Inter+Tight:wght@400;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./shared.css">
+  <style>
+    /* ── BACKTEST LAYOUT ── */
+    .bt-layout {
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      gap: 24px;
+    }
+
+    /* ── CONFIG PANEL ── */
+    .config-section {
+      padding: 20px;
+      border-bottom: var(--border);
+    }
+
+    .config-section:last-child { border-bottom: 0; }
+
+    .config-section-title {
+      font-family: "DM Mono", monospace;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.16em;
+      opacity: 0.65;
+      margin-bottom: 14px;
+      padding-bottom: 8px;
+      border-bottom: 1.5px solid rgba(10,10,8,0.15);
+    }
+
+    /* strategy tabs */
+    .strategy-tabs {
+      display: grid;
+      grid-template-columns: repeat(3,1fr);
+      border: var(--border);
+      margin-bottom: 16px;
+    }
+
+    .strategy-tab {
+      padding: 10px 8px;
+      text-align: center;
+      font-size: 0.78rem;
+      font-weight: 900;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      border-right: 2px solid var(--ink);
+      background: var(--paper);
+      transition: background 0.1s;
+    }
+
+    .strategy-tab:last-child { border-right: 0; }
+    .strategy-tab.active { background: var(--ink); color: var(--yellow); }
+    .strategy-tab:hover:not(.active) { background: rgba(10,10,8,0.1); }
+
+    /* param sliders */
+    .param-group {
+      margin-bottom: 14px;
+    }
+
+    .param-label {
+      display: flex;
+      justify-content: space-between;
+      font-family: "DM Mono", monospace;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin-bottom: 6px;
+    }
+
+    .param-val {
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    input[type="range"] {
+      width: 100%;
+      height: 6px;
+      -webkit-appearance: none;
+      background: rgba(10,10,8,0.15);
+      border: 2px solid var(--ink);
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 20px;
+      height: 20px;
+      background: var(--yellow);
+      border: 3px solid var(--ink);
+      cursor: pointer;
+    }
+
+    /* ── RESULTS AREA ── */
+    .results-area { display: flex; flex-direction: column; gap: 24px; }
+
+    /* ── KPI STRIP ── */
+    .bt-kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(5,1fr);
+      border: var(--border);
+      box-shadow: var(--shadow);
+      background: var(--white);
+    }
+
+    .bt-kpi {
+      padding: 18px 20px;
+      border-right: var(--border);
+    }
+
+    .bt-kpi:last-child { border-right: 0; }
+
+    /* ── EQUITY CURVE ── */
+    .eq-chart {
+      padding: 20px;
+      position: relative;
+    }
+
+    /* ── DRAWDOWN ── */
+    .dd-chart {
+      padding: 16px 20px;
+      border-top: var(--border);
+    }
+
+    /* ── TRADE SIGNALS TABLE ── */
+    .signal-cols {
+      grid-template-columns: 90px 80px 1fr 0.8fr 0.8fr 0.9fr;
+    }
+
+    /* ── BENCHMARK ── */
+    .bm-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border: 2px solid var(--ink);
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+
+    .bm-dot {
+      width: 10px;
+      height: 10px;
+      border: 2px solid var(--ink);
+    }
+
+    @media (max-width: 1100px) {
+      .bt-layout { grid-template-columns: 1fr; }
+      .bt-kpi-strip { grid-template-columns: repeat(3,1fr); }
+      .bt-kpi:nth-child(3) { border-right: 0; }
+      .bt-kpi:nth-child(4), .bt-kpi:nth-child(5) { border-top: var(--border); }
+    }
+
+    @media (max-width: 760px) {
+      .bt-kpi-strip { grid-template-columns: 1fr 1fr; }
+      .signal-cols { grid-template-columns: 80px 70px 1fr 0.8fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="shell">
+
+  <header class="topbar">
+    <a class="brand" href="./dashboard.html">
+      <small>PFM / Neo-Brutalist</small>
+      <strong>PFM Daily</strong>
+    </a>
+    <nav class="topbar-nav">
+      <a href="./dashboard.html">總覽</a>
+      <a href="./portfolio.html">持倉</a>
+      <a href="./cashflow.html">現金流</a>
+      <a href="./goals.html">目標</a>
+      <a href="./trades.html">交易</a>
+      <a class="active" href="./backtest.html">回測</a>
+    </nav>
+    <div class="topbar-status">ENGINE READY</div>
+  </header>
+
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">策略回測</h1>
+      <p style="margin:4px 0 0;font-size:0.95rem;color:#3a3a32;max-width:60ch;">使用本地歷史K線資料（price_history）對策略進行模擬，不串接即時 API。</p>
+    </div>
+    <div style="display:flex;gap:12px;align-items:flex-end;">
+      <span class="tag tag-yellow" style="font-size:0.8rem;padding:8px 12px;">本地資料 · 不需連線</span>
+    </div>
+  </div>
+
+  <div class="bt-layout">
+
+    <!-- LEFT: CONFIG PANEL -->
+    <div>
+      <div class="panel" style="position:sticky;top:16px;">
+        <div class="panel-head">
+          <h2>策略設定</h2>
+          <span class="tag tag-black">CONFIG</span>
+        </div>
+
+        <!-- STRATEGY TYPE -->
+        <div class="config-section">
+          <div class="config-section-title">策略類型</div>
+          <div class="strategy-tabs">
+            <div class="strategy-tab active">MA 交叉</div>
+            <div class="strategy-tab">RSI</div>
+            <div class="strategy-tab">布林通道</div>
+          </div>
+          <div style="padding:10px;border:2px solid var(--ink);background:rgba(255,225,42,0.1);font-size:0.82rem;line-height:1.55;">
+            <strong>移動平均交叉：</strong>短期MA上穿長期MA買入，下穿賣出。適合趨勢型標的。
+          </div>
+        </div>
+
+        <!-- SYMBOL & MARKET -->
+        <div class="config-section">
+          <div class="config-section-title">標的設定</div>
+          <div style="display:grid;gap:12px;">
+            <div class="form-group">
+              <label class="form-label">股票代號</label>
+              <input class="form-input" type="text" value="2330" placeholder="2330 / 0050 / AAPL">
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+              <div class="form-group">
+                <label class="form-label">開始日期</label>
+                <input class="form-input" type="date" value="2023-01-01">
+              </div>
+              <div class="form-group">
+                <label class="form-label">結束日期</label>
+                <input class="form-input" type="date" value="2026-05-28">
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">初始資金 (NT$)</label>
+              <input class="form-input" type="number" value="1000000">
+            </div>
+          </div>
+        </div>
+
+        <!-- STRATEGY PARAMS -->
+        <div class="config-section">
+          <div class="config-section-title">策略參數</div>
+          <div class="param-group">
+            <div class="param-label">
+              <span>短期 MA</span>
+              <span class="param-val" id="ma-short-val">20 日</span>
+            </div>
+            <input type="range" min="5" max="50" value="20" oninput="document.getElementById('ma-short-val').textContent=this.value+' 日'">
+          </div>
+          <div class="param-group">
+            <div class="param-label">
+              <span>長期 MA</span>
+              <span class="param-val" id="ma-long-val">60 日</span>
+            </div>
+            <input type="range" min="20" max="200" value="60" oninput="document.getElementById('ma-long-val').textContent=this.value+' 日'">
+          </div>
+          <div class="param-group">
+            <div class="param-label">
+              <span>手續費率</span>
+              <span class="param-val" id="fee-val">0.1425%</span>
+            </div>
+            <input type="range" min="1" max="6" value="3" oninput="
+              const rates=['0.0399%','0.0570%','0.1425%','0.1710%','0.2000%','0.2850%'];
+              document.getElementById('fee-val').textContent=rates[this.value-1]">
+          </div>
+          <div class="param-group">
+            <div class="param-label">
+              <span>每次投入比例</span>
+              <span class="param-val" id="pos-val">100%</span>
+            </div>
+            <input type="range" min="10" max="100" step="10" value="100" oninput="document.getElementById('pos-val').textContent=this.value+'%'">
+          </div>
+        </div>
+
+        <!-- BENCHMARK -->
+        <div class="config-section">
+          <div class="config-section-title">比較基準</div>
+          <div style="display:grid;gap:8px;">
+            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
+              <input type="checkbox" checked style="width:18px;height:18px;accent-color:var(--yellow);">
+              <span style="font-weight:700;font-size:0.9rem;">買入持有 (Buy &amp; Hold)</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
+              <input type="checkbox" style="width:18px;height:18px;accent-color:var(--yellow);">
+              <span style="font-weight:700;font-size:0.9rem;">大盤指數 (TAIEX)</span>
+            </label>
+          </div>
+        </div>
+
+        <div style="padding:16px 20px;">
+          <button class="btn btn-primary" style="width:100%;justify-content:center;font-size:1rem;">
+            ▶ 執行回測
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: RESULTS -->
+    <div class="results-area">
+
+      <!-- KPI STRIP -->
+      <div class="bt-kpi-strip">
+        <div class="bt-kpi">
+          <div class="strip-label">總報酬率</div>
+          <div class="bebas up" style="font-size:2.8rem;line-height:1;">+138.4%</div>
+          <div style="font-size:0.82rem;font-weight:700;margin-top:4px;color:#3a3a32;">初始 NT$1M → NT$2.38M</div>
+        </div>
+        <div class="bt-kpi">
+          <div class="strip-label">年化報酬 (CAGR)</div>
+          <div class="bebas up" style="font-size:2.8rem;line-height:1;">34.2%</div>
+          <div style="font-size:0.82rem;font-weight:700;margin-top:4px;color:#3a3a32;">vs 大盤 +18.4%</div>
+        </div>
+        <div class="bt-kpi">
+          <div class="strip-label">Sharpe Ratio</div>
+          <div class="bebas" style="font-size:2.8rem;line-height:1;">1.84</div>
+          <div style="font-size:0.82rem;font-weight:700;margin-top:4px;color:#3a3a32;">> 1.0 為優</div>
+        </div>
+        <div class="bt-kpi">
+          <div class="strip-label">最大回撤</div>
+          <div class="bebas dn" style="font-size:2.8rem;line-height:1;">-18.2%</div>
+          <div style="font-size:0.82rem;font-weight:700;margin-top:4px;color:#3a3a32;">2024/08–2024/10</div>
+        </div>
+        <div class="bt-kpi">
+          <div class="strip-label">交易勝率</div>
+          <div class="bebas up" style="font-size:2.8rem;line-height:1;">64%</div>
+          <div style="font-size:0.82rem;font-weight:700;margin-top:4px;color:#3a3a32;">18勝 / 10負 共28次</div>
+        </div>
+      </div>
+
+      <!-- EQUITY CURVE -->
+      <div class="panel">
+        <div class="panel-head">
+          <h2>資金曲線</h2>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <span class="bm-badge"><span class="bm-dot" style="background:var(--ink);"></span>策略</span>
+            <span class="bm-badge"><span class="bm-dot" style="background:var(--yellow);border-color:var(--ink);"></span>B&H</span>
+          </div>
+        </div>
+        <div class="eq-chart">
+          <svg viewBox="0 0 680 220" style="height:200px;width:100%;" aria-hidden="true">
+            <!-- horizontal guides -->
+            <line x1="0" y1="200" x2="680" y2="200" stroke="rgba(10,10,8,0.15)" stroke-width="1.5"/>
+            <line x1="0" y1="155" x2="680" y2="155" stroke="rgba(10,10,8,0.07)" stroke-dasharray="6 5"/>
+            <line x1="0" y1="110" x2="680" y2="110" stroke="rgba(10,10,8,0.07)" stroke-dasharray="6 5"/>
+            <line x1="0" y1="65"  x2="680" y2="65"  stroke="rgba(10,10,8,0.07)" stroke-dasharray="6 5"/>
+            <line x1="0" y1="20"  x2="680" y2="20"  stroke="rgba(10,10,8,0.07)" stroke-dasharray="6 5"/>
+
+            <!-- labels y -->
+            <text x="686" y="204" font-size="9" fill="rgba(10,10,8,0.45)" font-family="monospace">1.0M</text>
+            <text x="686" y="159" font-size="9" fill="rgba(10,10,8,0.45)" font-family="monospace">1.5M</text>
+            <text x="686" y="114" font-size="9" fill="rgba(10,10,8,0.45)" font-family="monospace">2.0M</text>
+            <text x="686" y="69"  font-size="9" fill="rgba(10,10,8,0.45)" font-family="monospace">2.5M</text>
+            <text x="686" y="24"  font-size="9" fill="rgba(10,10,8,0.45)" font-family="monospace">3.0M</text>
+
+            <!-- BuyHold fill -->
+            <path d="M0 196 C60 188,140 172,230 158 C310 142,380 128,450 112 C510 98,560 92,620 80 C648 74,668 68,680 62 L680 200 L0 200 Z" fill="rgba(255,225,42,0.25)"/>
+            <path d="M0 196 C60 188,140 172,230 158 C310 142,380 128,450 112 C510 98,560 92,620 80 C648 74,668 68,680 62" fill="none" stroke="rgba(255,225,42,1)" stroke-width="2.5" stroke-dasharray="7 4"/>
+
+            <!-- Strategy fill -->
+            <path d="M0 196 C40 192,80 188,120 180 C160 170,180 162,200 168 C220 174,230 162,260 145 C290 130,310 118,350 100 C390 82,420 74,460 58 C500 42,540 32,580 24 C615 18,650 16,680 14 L680 200 L0 200 Z" fill="rgba(10,10,8,0.1)"/>
+            <path d="M0 196 C40 192,80 188,120 180 C160 170,180 162,200 168 C220 174,230 162,260 145 C290 130,310 118,350 100 C390 82,420 74,460 58 C500 42,540 32,580 24 C615 18,650 16,680 14" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/>
+
+            <!-- drawdown region (highlight) -->
+            <rect x="388" y="88" width="92" height="46" fill="rgba(232,37,26,0.1)"/>
+            <text x="390" y="84" font-size="9" fill="var(--red)" font-family="monospace" font-weight="bold">MAX DD</text>
+
+            <!-- current dot -->
+            <circle cx="680" cy="14" r="7" fill="var(--yellow)" stroke="var(--ink)" stroke-width="2.5"/>
+
+            <!-- date labels -->
+            <text x="0"   y="214" font-size="9" fill="rgba(10,10,8,0.45)" font-family="monospace">2023/01</text>
+            <text x="140" y="214" font-size="9" fill="rgba(10,10,8,0.45)" font-family="monospace">2023/07</text>
+            <text x="280" y="214" font-size="9" fill="rgba(10,10,8,0.45)" font-family="monospace">2024/01</text>
+            <text x="420" y="214" font-size="9" fill="rgba(10,10,8,0.45)" font-family="monospace">2024/07</text>
+            <text x="565" y="214" font-size="9" fill="rgba(10,10,8,0.45)" font-family="monospace">2025/01</text>
+          </svg>
+        </div>
+
+        <!-- DRAWDOWN CHART -->
+        <div class="dd-chart">
+          <div style="font-family:'DM Mono',monospace;font-size:0.72rem;text-transform:uppercase;letter-spacing:0.12em;opacity:0.7;margin-bottom:12px;">回撤圖</div>
+          <svg viewBox="0 0 680 60" style="height:60px;width:100%;" aria-hidden="true">
+            <line x1="0" y1="0" x2="680" y2="0" stroke="rgba(10,10,8,0.15)" stroke-width="1"/>
+            <path d="M0 0 C40 0,80 0,120 2 C140 4,150 8,160 3 C175 0,190 4,200 8 C215 14,220 18,235 10 C250 2,265 0,290 5 C315 12,330 20,355 30 C375 38,395 46,430 44 C455 42,480 22,510 8 C535 -1,560 1,590 3 C620 5,650 2,680 0" fill="none" stroke="rgba(232,37,26,0)" stroke-width="1"/>
+            <path d="M0 0 C40 0,80 0,120 2 C140 4,150 8,160 3 C175 0,190 4,200 8 C215 14,220 18,235 10 C250 2,265 0,290 5 C315 12,330 20,355 30 C375 38,395 46,430 44 C455 42,480 22,510 8 C535 -1,560 1,590 3 C620 5,650 2,680 0 L680 0 L0 0 Z" fill="rgba(232,37,26,0.25)"/>
+            <path d="M0 0 C40 0,80 0,120 2 C140 4,150 8,160 3 C175 0,190 4,200 8 C215 14,220 18,235 10 C250 2,265 0,290 5 C315 12,330 20,355 30 C375 38,395 46,430 44 C455 42,480 22,510 8 C535 -1,560 1,590 3 C620 5,650 2,680 0" fill="none" stroke="var(--red)" stroke-width="2"/>
+          </svg>
+        </div>
+      </div>
+
+      <!-- TRADE SIGNALS + STATS GRID -->
+      <div style="display:grid;grid-template-columns:1fr 280px;gap:24px;">
+
+        <!-- TRADE SIGNALS -->
+        <div class="panel">
+          <div class="panel-head">
+            <h2>交易信號</h2>
+            <span class="tag tag-yellow">共 28 次</span>
+          </div>
+          <div class="tbl-head signal-cols">
+            <span>日期</span>
+            <span>信號</span>
+            <span>股票</span>
+            <span>進場價</span>
+            <span>出場價</span>
+            <span>損益</span>
+          </div>
+
+          <div class="tbl-row signal-cols">
+            <span class="mono" style="font-size:0.82rem;">2026/04/15</span>
+            <span><span class="badge badge-buy">買入</span></span>
+            <span><strong>2330</strong> 台積電</span>
+            <span class="mono">678.00</span>
+            <span class="mono">—</span>
+            <span class="mono" style="opacity:0.5;">持有中</span>
+          </div>
+          <div class="tbl-row signal-cols">
+            <span class="mono" style="font-size:0.82rem;">2026/02/08</span>
+            <span><span class="badge badge-sell">賣出</span></span>
+            <span><strong>2330</strong> 台積電</span>
+            <span class="mono">620.00</span>
+            <span class="mono">724.00</span>
+            <span class="up mono">+104,000</span>
+          </div>
+          <div class="tbl-row signal-cols">
+            <span class="mono" style="font-size:0.82rem;">2025/11/20</span>
+            <span><span class="badge badge-buy">買入</span></span>
+            <span><strong>2330</strong> 台積電</span>
+            <span class="mono">620.00</span>
+            <span class="mono">724.00</span>
+            <span class="up mono">+104,000</span>
+          </div>
+          <div class="tbl-row signal-cols">
+            <span class="mono" style="font-size:0.82rem;">2025/09/02</span>
+            <span><span class="badge badge-sell">賣出</span></span>
+            <span><strong>2330</strong> 台積電</span>
+            <span class="mono">700.00</span>
+            <span class="mono">612.00</span>
+            <span class="dn mono">-88,000</span>
+          </div>
+          <div class="tbl-row signal-cols">
+            <span class="mono" style="font-size:0.82rem;">2025/06/18</span>
+            <span><span class="badge badge-buy">買入</span></span>
+            <span><strong>2330</strong> 台積電</span>
+            <span class="mono">640.00</span>
+            <span class="mono">700.00</span>
+            <span class="up mono">+60,000</span>
+          </div>
+          <div class="tbl-row signal-cols">
+            <span class="mono" style="font-size:0.82rem;">2025/04/11</span>
+            <span><span class="badge badge-sell">賣出</span></span>
+            <span><strong>2330</strong> 台積電</span>
+            <span class="mono">548.00</span>
+            <span class="mono">640.00</span>
+            <span class="up mono">+92,000</span>
+          </div>
+
+          <div style="padding:14px 20px;border-top:var(--border);background:var(--paper);display:flex;justify-content:space-between;align-items:center;">
+            <span class="mono" style="font-size:0.8rem;opacity:0.7;">顯示 1–6 / 28 筆</span>
+            <button class="btn btn-primary btn-sm">載入更多</button>
+          </div>
+        </div>
+
+        <!-- STATS BREAKDOWN -->
+        <div style="display:flex;flex-direction:column;gap:24px;">
+          <div class="panel">
+            <div class="panel-head"><h2>詳細統計</h2></div>
+            <div style="display:grid;gap:0;">
+              <div style="display:flex;justify-content:space-between;padding:12px 20px;border-bottom:1.5px solid rgba(10,10,8,0.12);">
+                <span style="font-size:0.88rem;">平均持倉天數</span>
+                <span class="mono up" style="font-weight:700;">42 天</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;padding:12px 20px;border-bottom:1.5px solid rgba(10,10,8,0.12);">
+                <span style="font-size:0.88rem;">最佳單筆</span>
+                <span class="mono up" style="font-weight:700;">+18.3%</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;padding:12px 20px;border-bottom:1.5px solid rgba(10,10,8,0.12);">
+                <span style="font-size:0.88rem;">最差單筆</span>
+                <span class="mono dn" style="font-weight:700;">-12.6%</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;padding:12px 20px;border-bottom:1.5px solid rgba(10,10,8,0.12);">
+                <span style="font-size:0.88rem;">平均獲利</span>
+                <span class="mono up" style="font-weight:700;">+8.4%</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;padding:12px 20px;border-bottom:1.5px solid rgba(10,10,8,0.12);">
+                <span style="font-size:0.88rem;">平均虧損</span>
+                <span class="mono dn" style="font-weight:700;">-5.2%</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;padding:12px 20px;border-bottom:1.5px solid rgba(10,10,8,0.12);">
+                <span style="font-size:0.88rem;">盈虧比</span>
+                <span class="mono" style="font-weight:700;">1.62</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;padding:12px 20px;">
+                <span style="font-size:0.88rem;">總手續費</span>
+                <span class="mono dn" style="font-weight:700;">-42,840</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- STRATEGY COMPARE -->
+          <div class="panel">
+            <div class="panel-head"><h2>策略對比</h2></div>
+            <div style="padding:16px 20px;display:grid;gap:12px;">
+              <div>
+                <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+                  <span style="font-weight:900;font-size:0.85rem;">MA 交叉</span>
+                  <span class="up mono" style="font-size:0.85rem;">+138.4%</span>
+                </div>
+                <div class="progress-track">
+                  <div class="progress-fill done" style="width:100%;"></div>
+                </div>
+              </div>
+              <div>
+                <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+                  <span style="font-weight:900;font-size:0.85rem;">買入持有</span>
+                  <span class="up mono" style="font-size:0.85rem;">+84.2%</span>
+                </div>
+                <div class="progress-track">
+                  <div class="progress-fill" style="width:61%;background:var(--yellow);"></div>
+                </div>
+              </div>
+              <div>
+                <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+                  <span style="font-weight:900;font-size:0.85rem;">大盤 TAIEX</span>
+                  <span class="up mono" style="font-size:0.85rem;">+52.1%</span>
+                </div>
+                <div class="progress-track">
+                  <div class="progress-fill" style="width:38%;background:rgba(10,10,8,0.3);"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- DISCLAIMER -->
+      <div style="border:var(--border);background:rgba(232,37,26,0.05);padding:16px 22px;font-size:0.85rem;line-height:1.6;box-shadow:var(--shadow);">
+        <strong>⚠ 重要聲明：</strong>回測結果僅供參考，不代表未來實際報酬。過去績效不保證未來表現。歷史資料使用還原權值收盤價（adj_close）。本系統不提供投資建議。
+      </div>
+
+    </div>
+  </div>
+
+  <div class="footnote">
+    <span>回測引擎使用本地 price_history 資料 · 股價採還原權值收盤價 (adj_close) · 費用含買賣手續費 0.1425% + 賣出交易稅 0.3%</span>
+    <a href="../index.html">← 返回設計總覽</a>
+  </div>
+
+</div>
+</body>
+</html>
