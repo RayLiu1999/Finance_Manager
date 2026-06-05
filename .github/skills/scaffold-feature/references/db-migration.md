@@ -1,49 +1,97 @@
-# DB Migration 規範
+# EF Core Migration 規範
 
-## 序號規則
-```
-000001_init_schema.up.sql
-000001_init_schema.down.sql
-000002_add_cashflows.up.sql
-...
-```
-
-## 型別對照表
-
-| 用途 | PostgreSQL 型別 | 禁止使用 |
-|---|---|---|
-| 主鍵 | `BIGSERIAL PRIMARY KEY` | INT |
-| 時間戳記 | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | TIMESTAMP |
-| 金額 | `NUMERIC(15,2)` | FLOAT |
-| 價格 | `NUMERIC(15,4)` | FLOAT |
-| 股數 | `NUMERIC(15,4)` | INT |
-
-## Up Migration 模板
-
-```sql
-CREATE TABLE IF NOT EXISTS {table_name} (
-    id         BIGSERIAL PRIMARY KEY,
-    -- 業務欄位 ...
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_{table}_{col} ON {table} ({col} DESC);
-```
-
-## Down Migration 模板
-
-```sql
-DROP INDEX  IF EXISTS idx_{table}_{col};
-DROP TABLE  IF EXISTS {table_name};
-```
-
-## 測試指令
+## 工作流程
 
 ```bash
-# 套用
-migrate -path backend/internal/db/migrations -database "${DATABASE_URL}" up
-# 回滾
-migrate -path backend/internal/db/migrations -database "${DATABASE_URL}" down 1
-# 確認冪等（再次套用應成功）
-migrate -path backend/internal/db/migrations -database "${DATABASE_URL}" up
+# 1. 修改 Entity + IEntityTypeConfiguration<T>
+# 2. 產生 Migration
+dotnet ef migrations add {MigrationName} \
+    --project src/PFM.Infrastructure \
+    --startup-project src/PFM.API
+
+# 3. 套用
+dotnet ef database update \
+    --project src/PFM.Infrastructure \
+    --startup-project src/PFM.API
+
+# 4. 若要回滾（移除最後一個尚未套用的 migration）
+dotnet ef migrations remove \
+    --project src/PFM.Infrastructure \
+    --startup-project src/PFM.API
 ```
+
+## Migration 命名慣例
+
+```
+InitSchema              ← 初始建立
+AddPortfolioTable       ← 新增 table
+AddSymbolTypeColumn     ← 新增欄位
+AddPriceHistoryIndex    ← 新增 index
+```
+
+## 型別對照表（EF Core Fluent API）
+
+| 用途 | EF Core 設定 | PostgreSQL 型別 |
+|---|---|---|
+| 主鍵 | `UseIdentityAlwaysColumn()` | `BIGSERIAL` |
+| 時間戳記 | `HasColumnType("timestamptz")` | `TIMESTAMPTZ` |
+| 金額 | `HasPrecision(15, 2)` | `NUMERIC(15,2)` |
+| 價格 | `HasPrecision(15, 4)` | `NUMERIC(15,4)` |
+| 股數 | `HasPrecision(15, 4)` | `NUMERIC(15,4)` |
+
+## IEntityTypeConfiguration<T> 範本
+
+```csharp
+// src/PFM.Infrastructure/Persistence/Configurations/{Entity}Configuration.cs
+public class {Entity}Configuration : IEntityTypeConfiguration<{Entity}>
+{
+    public void Configure(EntityTypeBuilder<{Entity}> builder)
+    {
+        builder.ToTable("{table_name}");
+
+        // PK
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.Id)
+               .HasColumnName("id")
+               .UseIdentityAlwaysColumn();
+
+        // 必存欄位
+        builder.Property(e => e.Symbol)
+               .HasColumnName("symbol")
+               .HasMaxLength(20)
+               .IsRequired();
+
+        // NUMERIC 金額
+        builder.Property(e => e.Amount)
+               .HasColumnName("amount")
+               .HasPrecision(15, 2)
+               .IsRequired();
+
+        // TIMESTAMPTZ
+        builder.Property(e => e.CreatedAt)
+               .HasColumnName("created_at")
+               .HasColumnType("timestamptz")
+               .IsRequired();
+
+        // Value Object（OwnsOne）
+        builder.OwnsOne(e => e.Price, p =>
+        {
+            p.Property(x => x.Amount)
+             .HasColumnName("price")
+             .HasPrecision(15, 4);
+        });
+
+        // Index
+        builder.HasIndex(e => new { e.Symbol, e.Market })
+               .HasDatabaseName("idx_{table}_symbol_market");
+    }
+}
+```
+
+## Migration 必須檢查項目
+
+- `timestamptz` 硬種名（非 `timestamp with time zone`）
+- NUMERIC 精度正確
+- Index 有正確命名（`idx_{table}_{cols}`）
+- 不要手寫 SQL，一律由 EF Core 產生
+

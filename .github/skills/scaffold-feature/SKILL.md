@@ -1,14 +1,14 @@
 ---
 name: scaffold-feature
 description: >
-  Scaffold a complete full-stack feature from scratch: DB migration → sqlc query →
-  Go handler + domain service → Pinia store → Vue 3 page + components + route.
+  Scaffold a complete full-stack feature from scratch: DB migration → EF Core Config →
+  Domain Aggregate → CQRS Command/Query + Handler → Minimal API Endpoint → Pinia store → Vue 3 page + route.
   Use when: adding a new resource/endpoint, implementing a new page, building a
   vertical slice end-to-end, new CRUD feature, new API resource.
 argument-hint: "Describe the feature (e.g. 'add cashflow CRUD with category filter')"
 ---
 
-# scaffold-feature — 全端功能鷹架
+# scaffold-feature — 全端功能鷹架（C# Clean Architecture）
 
 這個 Skill 引導你從零建立一個完整的 Full-Stack 功能垂直切片。
 
@@ -22,63 +22,140 @@ argument-hint: "Describe the feature (e.g. 'add cashflow CRUD with category filt
 
 ### Step 1 — 確認需求
 先回答這四個問題：
-1. **資源名稱**是什麼？（複數小寫，如 `cashflows`）
+1. **資源名稱**是什麼？（單數 PascalCase，如 `Cashflow`；DB table 複數 snake_case `cashflows`）
 2. **DB 是否需要新 table 或新欄位**？
 3. **API 需要哪些端點**？（LIST / GET / POST / PUT / DELETE）
 4. **前端頁面需要**：列表？表單？圖表？
 
-### Step 2 — DB Migration
-參考 [Migration 規範](./references/db-migration.md)
-```bash
-# 確認目前最大序號
-ls backend/internal/db/migrations/ | sort | tail -5
+### Step 2 — Domain Aggregate
 
-# 建立新 migration（up + down）
-touch backend/internal/db/migrations/{序號}_{描述}.up.sql
-touch backend/internal/db/migrations/{序號}_{描述}.down.sql
+建立 `src/PFM.Domain/Aggregates/{Resource}/`:
+- `{Resource}.cs` — Aggregate Root（工廠方法、行為方法、業務規則）
+- `{Resource}Id.cs` — Strongly-Typed ID（`record {Resource}Id(long Value)`）
+- `Events/{Action}{Resource}DomainEvent.cs` — Domain Events
+
+```csharp
+// {Resource}.cs — 最小骨架
+public sealed class {Resource} : AggregateRoot<{Resource}Id>
+{
+    private {Resource}() { }  // EF Core 用
+
+    public static Result<{Resource}> Create({params})
+    {
+        // 業務規則驗證
+        var entity = new {Resource} { ... };
+        entity.RaiseDomainEvent(new {Resource}CreatedDomainEvent(entity.Id));
+        return Result.Success(entity);
+    }
+}
 ```
 
-### Step 3 — sqlc 查詢
-在 `backend/internal/db/queries/{resource}.sql` 加入查詢，
-然後產生 Go code：
+### Step 3 — EF Core Migration
+
+1. 新增 `src/PFM.Infrastructure/Persistence/Configurations/{Resource}Configuration.cs`
+2. 若是新 Table，在 `PfmDbContext.cs` 加入 `DbSet`
+3. 執行 Migration：
 ```bash
-cd backend && sqlc generate
+dotnet ef migrations add Add{Resource}Table \
+    --project src/PFM.Infrastructure \
+    --startup-project src/PFM.API
+dotnet ef database update \
+    --project src/PFM.Infrastructure \
+    --startup-project src/PFM.API
 ```
 
-### Step 4 — Domain 層
-在 `backend/internal/domain/` 建立：
-- `{resource}.go` — 業務邏輯 + Params/Result struct + 自訂錯誤
-- `{resource}_test.go` — table-driven tests
+### Step 4 — Repository Interface
 
-### Step 5 — Handler 層
-在 `backend/internal/api/` 建立或更新 `{resource}.go`，
-然後在 router 中注冊路由。
+在 `src/PFM.Domain/Repositories/I{Resource}Repository.cs`:
+```csharp
+public interface I{Resource}Repository
+{
+    Task<{Resource}?> GetByIdAsync({Resource}Id id, CancellationToken ct = default);
+    Task<IReadOnlyList<{Resource}>> GetAllAsync(CancellationToken ct = default);
+    void Add({Resource} entity);
+    void Remove({Resource} entity);
+}
+```
 
-### Step 6 — TypeScript 型別
-在 `frontend/src/api/types.ts` 新增對應 interface。
-後端 NUMERIC → TypeScript `string`，避免精度損失。
+### Step 5 — CQRS Commands + Queries
 
-### Step 7 — Pinia Store
-在 `frontend/src/stores/{resource}.ts` 建立 Setup Store。
-必須包含 `loading`, `error` 狀態與對應 actions。
+建立 `src/PFM.Application/{Resource}/`:
+```
+Commands/
+  Create{Resource}/
+    Create{Resource}Command.cs      ← record 繼承 ICommand<{Resource}Dto>
+    Create{Resource}CommandHandler.cs
+    Create{Resource}CommandValidator.cs
+Queries/
+  Get{Resource}s/
+    Get{Resource}sQuery.cs          ← record 繼承 IQuery<PagedResult<{Resource}Dto>>
+    Get{Resource}sQueryHandler.cs
+DTOs/
+  {Resource}Dto.cs                  ← record，有靜態 From() 方法
+```
 
-### Step 8 — Vue 頁面 + 元件
-在 `frontend/src/views/` 建立頁面。
-必要子元件放 `frontend/src/components/{resource}/`。
+### Step 6 — Repository 實作（Infrastructure）
 
-### Step 9 — 路由
+`src/PFM.Infrastructure/Persistence/Repositories/{Resource}Repository.cs`:
+- 繼承 `IRepository` 基底（若有）或直接實作
+- 使用 `_context.{Resources}.Include(...).Where(...)` 查詢
+
+### Step 7 — Minimal API Endpoint
+
+在 `src/PFM.API/Endpoints/{Resource}Endpoints.cs`:
+```csharp
+public static void Map{Resource}s(this IEndpointRouteBuilder app)
+{
+    var g = app.MapGroup("/api/v1/{resources}").WithTags("{Resource}s");
+
+    g.MapGet("/", async ([AsParameters] Get{Resource}sQuery qry, ISender sender, CancellationToken ct) =>
+    {
+        var result = await sender.Send(qry, ct);
+        return result.IsSuccess
+            ? Results.Ok(new { data = result.Value.Items, meta = result.Value.Meta })
+            : result.Error.ToHttpResult();
+    });
+
+    g.MapPost("/", async (Create{Resource}Command cmd, ISender sender, CancellationToken ct) =>
+    {
+        var result = await sender.Send(cmd, ct);
+        return result.IsSuccess
+            ? Results.Created($"/api/v1/{resources}/{result.Value!.Id}", new { data = result.Value })
+            : result.Error.ToHttpResult();
+    });
+}
+```
+
+### Step 8 — TypeScript 型別
+
+在 `frontend/src/api/types.ts` 新增對應 interface：
+```typescript
+export interface {Resource} {
+  id: number
+  // NUMERIC → string（避免精度損失）
+  price: string
+  // 其他欄位...
+  createdAt: string
+}
+```
+
+### Step 9 — Pinia Store
+
+在 `frontend/src/stores/{resource}.ts` 建立 Setup Store，必須包含：
+- `loading` / `error` 狀態
+- `fetchAll()` / `create()` / `update()` / `remove()` actions
+
+### Step 10 — Vue 頁面 + 路由
+
+在 `frontend/src/views/` 建立頁面，子元件放 `components/{resource}/`。
 在 `frontend/src/router/index.ts` 新增 lazy-loaded 路由。
 
 ## 驗收條件
 
-- [ ] `go test ./...` 全過
+- [ ] `dotnet test` 全過
 - [ ] `npm run type-check` 無錯誤
 - [ ] API 端點回傳符合 `{"data": ..., "meta": ...}` 格式
 - [ ] 前端有 loading / error / empty 三種狀態
-- [ ] Migration 可以 up 後再 down 再 up（冪等）
+- [ ] Domain 層零 NuGet 依賴
+- [ ] Migration 可正常套用
 
-## 參考資源
-
-- [DB Migration 規範](./references/db-migration.md)
-- [Go Handler 模板](./references/go-handler-template.md)
-- [Vue Store 模板](./references/vue-store-template.md)

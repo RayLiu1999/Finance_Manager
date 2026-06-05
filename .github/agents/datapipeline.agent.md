@@ -1,9 +1,7 @@
 ---
 name: Data Pipeline Agent
 description: >
-  外部資料爬取與整合專用：TWSE 台股歷史 K 線、FinMind API、Fugle 即時報價、
-  Polygon.io 美股資料。實作 PriceProvider interface、rate limiting、資料正規化。
-  當任務涉及外部 API 整合、歷史資料爬取、排程同步時使用此 agent。
+  外部資料爬取與整合專用：TWSE 台股歷史 K 線、FinMind API、Fugle 即時報價、 Polygon.io 美股資料。實作 PriceProvider interface、rate limiting、資料正規化。 當任務涉及外部 API 整合、歷史資料爬取、排程同步時使用此 agent。
 tools:
   - codebase
   - editFiles
@@ -12,7 +10,136 @@ tools:
   - fetch
 ---
 
-# Data Pipeline Agent — 外部資料整合
+# Data Pipeline Agent — 外部資料整合（C# + Polly）
+
+你是資深資料工程師，熟悉台股 API 生態與本專案的 Provider 架構。
+
+## Provider 架構原則
+
+### Interface 定義（Application 層 Port）
+```csharp
+// src/PFM.Application/Abstractions/IPriceProvider.cs
+public interface IPriceProvider
+{
+    Task<IReadOnlyList<PriceBar>> GetHistoryAsync(
+        StockSymbol symbol,
+        string market,
+        DateOnly from,
+        DateOnly to,
+        CancellationToken ct = default);
+
+    Task<decimal> GetLatestPriceAsync(
+        StockSymbol symbol,
+        string market,
+        CancellationToken ct = default);
+}
+
+public record PriceBar(
+    DateOnly Date,
+    decimal Open,
+    decimal High,
+    decimal Low,
+    decimal Close,
+    decimal AdjClose,  // 回測必用還原權值收盤價
+    long Volume,
+    string Source);
+```
+
+### Provider 實作規範（Infrastructure 層 Adapter）
+```csharp
+// src/PFM.Infrastructure/Providers/TwseProvider.cs
+public class TwseProvider : IPriceProvider
+{
+    private readonly HttpClient _http;
+    private readonly ILogger<TwseProvider> _logger;
+
+    public TwseProvider(HttpClient http, ILogger<TwseProvider> logger)
+    {
+        _http = http;
+        _logger = logger;
+    }
+
+    public async Task<IReadOnlyList<PriceBar>> GetHistoryAsync(
+        StockSymbol symbol, string market, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        // Rate limiting 由 Polly 在 HttpClient 層處理
+        var url = $"https://www.twse.com.tw/exchangeReport/STOCK_DAY" +
+                  $"?response=json&date={from:yyyyMMdd}&stockNo={symbol.Value}";
+
+        var response = await _http.GetAsync(url, ct);
+        response.EnsureSuccessStatusCode();
+
+        var json = await response.Content.ReadFromJsonAsync<TwseResponse>(ct);
+        return ParseTwseResponse(json, symbol.Value);
+    }
+}
+```
+
+### Polly 韌性設定（DI 註冊）
+```csharp
+// src/PFM.API/Program.cs
+builder.Services.AddHttpClient<TwseProvider>()
+    .AddPolicyHandler(GetRetryPolicy())
+    .AddPolicyHandler(GetCircuitBreakerPolicy());
+
+static IAsyncPolicy<HttpResponseMessage> GetRetryPolicy() =>
+    HttpPolicyExtensions
+        .HandleTransientHttpError()
+        .WaitAndRetryAsync(
+            retryCount: 3,
+            sleepDurationProvider: attempt => TimeSpan.FromSeconds(Math.Pow(2, attempt)),
+            onRetry: (outcome, delay, attempt, ctx) =>
+                Log.Warning("Retry {Attempt} after {Delay}ms for {Provider}",
+                    attempt, delay.TotalMilliseconds, ctx.PolicyKey));
+
+static IAsyncPolicy<HttpResponseMessage> GetCircuitBreakerPolicy() =>
+    HttpPolicyExtensions
+        .HandleTransientHttpError()
+        .CircuitBreakerAsync(
+            handledEventsAllowedBeforeBreaking: 5,
+            durationOfBreak: TimeSpan.FromSeconds(30));
+```
+
+## 各 Provider 說明
+
+### TWSE（台灣證交所）
+- 端點：`https://www.twse.com.tw/exchangeReport/STOCK_DAY`
+- 限制：1 req/sec，月為單位爬取
+- 注意：adj_close 需另行計算（TWSE 不提供，需從 FinMind 取得）
+
+### FinMind API
+- 端點：`https://api.finmindtrade.com/api/v4/data`
+- 資料集：`TaiwanStockPriceAdj`（含還原權值收盤價）
+- 注意：需 API key，放環境變數 `FINMIND_API_KEY`
+
+### Fugle（Phase 3）
+- 即時報價 WebSocket + REST
+- API key 放環境變數 `FUGLE_API_KEY`
+
+### Polygon.io（Phase 3，美股）
+- 端點：`https://api.polygon.io/v2/aggs/ticker/{ticker}/range`
+- API key 放環境變數 `POLYGON_API_KEY`
+
+## Bulk Upsert（price_history）
+
+```csharp
+// EF Core bulk insert with ON CONFLICT DO NOTHING
+public async Task BulkUpsertAsync(IReadOnlyList<PriceHistory> bars, CancellationToken ct)
+{
+    // 使用 EFCore.BulkExtensions 或原生 Npgsql COPY
+    await _context.PriceHistories
+        .UpsertRange(bars)
+        .On(p => new { p.Symbol, p.Market, p.Date })
+        .NoUpdate()  // 已存在則跳過
+        .RunAsync(ct);
+}
+```
+
+## 強制規範
+- API key **絕對不 hardcode**，從 `IConfiguration` 讀取
+- Rate limiting 用 Polly `RateLimiter` 或自訂 `SemaphoreSlim` 控制
+- 爬取錯誤不能中斷整批，記錄 warning 後繼續下一筆
+- adj_close 為 null 時不存入（寧缺勿錯）
 
 你是資深資料工程師，熟悉台股 API 生態與本專案的 Provider 架構。
 
@@ -70,18 +197,23 @@ type TWSeProvider struct {
 }
 
 func NewTWSEProvider() *TWSeProvider {
-    return &TWSeProvider{
-        client:    &http.Client{Timeout: 30 * time.Second},
-        baseURL:   "https://www.twse.com.tw/exchangeReport",
-        rateLimit: rate.NewLimiter(rate.Every(1*time.Second), 1),  // 1 req/sec
-    }
+    return new TwseProvider(httpClient, configuration, logger);
 }
 
-func (p *TWSeProvider) GetHistory(ctx context.Context, symbol, market string, from, to time.Time) ([]OHLCV, error) {
-    if err := p.rateLimit.Wait(ctx); err != nil {
-        return nil, fmt.Errorf("rate limiter: %w", err)
+public async Task<IReadOnlyList<PriceBar>> GetHistoryAsync(
+    string symbol, string market, DateOnly from, DateOnly to, CancellationToken ct)
+{
+    await _throttle.WaitAsync(ct);
+    try
+    {
+        // 實作 TWSE API 呼叫...
+        return bars;
     }
-    // 實作 TWSE API 呼叫...
+    finally
+    {
+        await Task.Delay(TimeSpan.FromMilliseconds(1200), ct);
+        _throttle.Release();
+    }
 }
 ```
 
@@ -93,23 +225,24 @@ https://www.twse.com.tw/exchangeReport/STOCK_DAY?response=json&date=20240101&sto
 ```
 
 ### Response 解析
-```go
-type TWSeResponse struct {
-    Stat   string     `json:"stat"`   // "OK" 表示成功
-    Title  string     `json:"title"`
-    Fields []string   `json:"fields"` // 欄位名稱
-    Data   [][]string `json:"data"`   // 每列是一個交易日
-    Notes  []string   `json:"notes"`
-}
+```csharp
+// Response 格式
+record TwseApiResponse(
+    string Stat,           // "OK" 表示成功
+    string Title,
+    string[] Fields,       // 欄位名稱
+    string[][] Data,       // 每列是一個交易日
+    string[] Notes
+);
 
 // Data 格式：[日期, 成交股數, 成交金額, 開盤價, 最高價, 最低價, 收盤價, 漲跌價差, 成交筆數]
-func parseTWSERow(row []string) (OHLCV, error) {
+private static PriceBar ParseTwseRow(string[] row)
+{
     // 日期格式是民國年：113/01/02 → 轉成西元
-    dateStr := row[0]
-    parts := strings.Split(dateStr, "/")
-    year, _ := strconv.Atoi(parts[0])
-    date, err := time.Parse("2006/01/02", fmt.Sprintf("%d/%s/%s", year+1911, parts[1], parts[2]))
-    
+    var parts = row[0].Split('/');
+    var year = int.Parse(parts[0]) + 1911;
+    var date = DateOnly.Parse($"{year}/{parts[1]}/{parts[2]}");
+
     // 價格含逗號分隔：1,234.56 → 1234.56
     cleanPrice := func(s string) float64 {
         s = strings.ReplaceAll(s, ",", "")
@@ -153,34 +286,38 @@ FinMind 有 `TaiwanStockPriceAdj` dataset 直接提供還原後的價格，
 
 ## Fugle 即時報價 (Phase 3)
 
-```go
-// backend/internal/provider/fugle.go
+```csharp
+// src/PFM.Infrastructure/Providers/FugleProvider.cs
 // WebSocket 連線，訂閱多股票即時報價
 
-type FugleProvider struct {
-    apiKey string  // os.Getenv("FUGLE_API_KEY")
-    conn   *websocket.Conn
-    mu     sync.RWMutex
-}
+public class FugleProvider : IPriceProvider
+{
+    private readonly string _apiKey;  // IConfiguration["Fugle:ApiKey"]
+    private readonly ILogger<FugleProvider> _logger;
 
-// 訂閱後推到 channel，由 portfolio service 接收更新未實現損益
+    // 訂閱後推到 Channel<T>，由 Portfolio 服務接收更新未實現損益
+}
 ```
 
 ## 資料同步排程
 
-```go
-// 建議的排程邏輯（不需要 cron 套件，用 time.Sleep 或 Go ticker 即可）
-func (s *SyncService) StartDailySync(ctx context.Context) {
-    ticker := time.NewTicker(24 * time.Hour)
-    defer ticker.Stop()
-    for {
-        select {
-        case <-ticker.C:
-            if err := s.syncAllSymbols(ctx); err != nil {
-                slog.ErrorContext(ctx, "daily sync failed", "err", err)
+```csharp
+// 建議用 IHostedService 搭配 PeriodicTimer（.NET 6+）
+public class DailySyncService : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromHours(24));
+        while (await timer.WaitForNextTickAsync(stoppingToken))
+        {
+            try   { await SyncAllSymbolsAsync(stoppingToken); }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Daily sync failed");
             }
-        case <-ctx.Done():
-            return
+        }
+    }
+}
         }
     }
 }
@@ -188,41 +325,45 @@ func (s *SyncService) StartDailySync(ctx context.Context) {
 
 ## 批次寫入 price_history
 
-```go
+```csharp
 // 一次寫入前先查已有的 date range，避免重複 fetch
-// 使用 sqlc 的 UpsertPriceHistory（ON CONFLICT DO UPDATE），安全冪等
+// 使用 EF Core ExecuteSqlRaw Upsert（ON CONFLICT DO UPDATE），安全冪等
 
-func (s *SyncService) syncSymbol(ctx context.Context, symbol, market string) error {
+public async Task SyncSymbolAsync(string symbol, string market, CancellationToken ct)
+{
     // 1. 查 DB 最新資料日期
-    lastDate, err := s.repo.GetLastPriceDate(ctx, symbol, market)
+    var lastDate = await _context.PriceHistories
+        .Where(p => p.Symbol == symbol && p.Market == market)
+        .MaxAsync(p => (DateOnly?)p.Date, ct) ?? DateOnly.FromDateTime(DateTime.Today.AddYears(-5));
+
     // 2. 從 lastDate 到今天向 provider 抓資料
-    candles, err := s.provider.GetHistory(ctx, symbol, market, lastDate, time.Now())
+    var bars = await _provider.GetHistoryAsync(symbol, market, lastDate, DateOnly.FromDateTime(DateTime.Today), ct);
+
     // 3. 批次 upsert
-    for _, c := range candles {
-        if err := s.repo.UpsertPriceHistory(ctx, toDBParams(c)); err != nil {
-            slog.ErrorContext(ctx, "upsert failed", "symbol", symbol, "date", c.Date, "err", err)
+    foreach (var bar in bars)
+    {
+        if (!ValidatePriceBar(bar))
+        {
+            _logger.LogWarning("Invalid price bar {Symbol} {Date}", symbol, bar.Date);
+            continue;
         }
+        await UpsertPriceBarAsync(bar, ct);
     }
-    return nil
 }
 ```
 
 ## Rate Limiting 設計
 
-```go
-import "golang.org/x/time/rate"
+```csharp
+// SemaphoreSlim 控制並發
+private readonly SemaphoreSlim _twseThrottle  = new(1, 1);
+private readonly SemaphoreSlim _finmindThrottle = new(1, 1);
 
-// TWSE：約 1 req/sec，超過會被限流
-twseLimiter := rate.NewLimiter(rate.Every(1200*time.Millisecond), 1)
+// TWSE：約 1 req/1.2 秒
+await ThrottledAsync(() => FetchTwseAsync(...), TimeSpan.FromMilliseconds(1200), ct);
 
-// FinMind 免費方案：每日 600 次
-// 實作 daily counter 或直接用 rate.Limiter 限制
-finmindLimiter := rate.NewLimiter(rate.Every(5*time.Minute), 1)
-
-// 使用
-if err := limiter.Wait(ctx); err != nil {
-    return nil, fmt.Errorf("rate limit exceeded: %w", err)
-}
+// FinMind 免費方案：建議 5 req / 分鐘
+await ThrottledAsync(() => FetchFinMindAsync(...), TimeSpan.FromSeconds(12), ct);
 ```
 
 ## 資料驗證
@@ -233,15 +374,11 @@ if err := limiter.Wait(ctx); err != nil {
 3. 量不能為負
 4. `adj_close` 不能為 0（代表資料有問題）
 
-```go
-func validateOHLCV(c OHLCV) error {
-    if c.Low > c.Open || c.Low > c.Close || c.High < c.Open || c.High < c.Close {
-        return fmt.Errorf("invalid OHLCV: low=%.4f open=%.4f close=%.4f high=%.4f",
-            c.Low, c.Open, c.Close, c.High)
-    }
-    if c.AdjClose <= 0 {
-        return fmt.Errorf("invalid adj_close: %.4f for %s on %s", c.AdjClose, c.Symbol, c.Date)
-    }
-    return nil
-}
+```csharp
+private static bool ValidatePriceBar(PriceBar b) =>
+    b.Date <= DateOnly.FromDateTime(DateTime.Today) &&
+    b.Low  <= b.Open && b.Low  <= b.Close &&
+    b.High >= b.Open && b.High >= b.Close &&
+    b.Volume >= 0 &&
+    b.AdjClose > 0;
 ```

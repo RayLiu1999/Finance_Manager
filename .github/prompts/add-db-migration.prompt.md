@@ -1,88 +1,95 @@
 ---
 mode: agent
 description: >
-  新增 PostgreSQL migration 檔案（up + down），含適當的索引與約束條件。
-  使用時請描述：要做的 schema 變更（新增 table / 新增欄位 / 加索引）。
+  新增 EF Core Migration（新增/修改 Table、欄位、Index）。
+  使用時請描述：要新增或修改的 Schema 內容。
 ---
 
-# 新增 Database Migration
+# 新增 EF Core Migration
 
-請依據以下資訊，建立正確的 Migration 檔案：
+請依據以下需求，完成完整的 EF Core Migration 流程：
 
-**任務描述**：$PLACEHOLDER_DESCRIPTION
+**需求描述**：$PLACEHOLDER_DESCRIPTION
 
 ---
 
 ## 你需要依序完成以下步驟
 
-### 1. 確認目前最大序號
-查看 `backend/internal/db/migrations/` 目錄，找出最大的序號數字，新檔案序號加 1。
-
-### 2. 建立 up migration
-`backend/internal/db/migrations/{序號}_{描述}.up.sql`
-
-**必須遵守的型別規則**：
-- 時間戳記：`TIMESTAMPTZ NOT NULL DEFAULT NOW()`（**禁用 TIMESTAMP**）
-- 主鍵：`BIGSERIAL PRIMARY KEY`
-- 金額欄位：`NUMERIC(15,2)`
-- 價格欄位：`NUMERIC(15,4)` 或 `NUMERIC(12,4)`
-- 數量/股數：`NUMERIC(15,4)`
-- 短字串：`VARCHAR(20)` / `VARCHAR(50)` / `VARCHAR(100)`
-- 長文字：`TEXT`
-- CHECK constraint：所有 enum-like 的欄位都要加 CHECK
-
-**必須加的索引**：
-- 常用於 WHERE 條件的欄位
-- 常用於 ORDER BY 的欄位（加 DESC）
-- 組合查詢欄位的複合 index
-- UNIQUE 約束
-
-### 3. 建立 down migration
-`backend/internal/db/migrations/{序號}_{描述}.down.sql`
-
-- 以相反順序 DROP TABLE / DROP INDEX / DROP COLUMN
-- 使用 `IF EXISTS` 讓 down migration 冪等
-
-### 4. 驗證 migration
-```bash
-# 測試 up
-migrate -path backend/internal/db/migrations -database "${DATABASE_URL}" up
-
-# 測試 down
-migrate -path backend/internal/db/migrations -database "${DATABASE_URL}" down 1
-
-# 再次 up（確認冪等性）
-migrate -path backend/internal/db/migrations -database "${DATABASE_URL}" up
+### 1. 修改或新增 Entity
+```csharp
+// src/PFM.Domain/Aggregates/{Resource}/{Resource}.cs
+// 新增欄位、導覽屬性、或 Value Object
 ```
 
-### 5. 若有新 table，更新 sqlc 查詢
-在 `backend/internal/db/queries/` 新增對應的 SQL 查詢檔案，
-然後執行 `sqlc generate` 產生 Go code。
+### 2. 修改 Entity Configuration
+在 `src/PFM.Infrastructure/Persistence/Configurations/{Resource}Configuration.cs`：
+```csharp
+public class {Resource}Configuration : IEntityTypeConfiguration<{Resource}>
+{
+    public void Configure(EntityTypeBuilder<{Resource}> builder)
+    {
+        builder.ToTable("{table_name}");
+
+        // 型別規則：
+        builder.Property(x => x.Field)
+               .HasColumnName("field_name")
+               .HasColumnType("timestamptz")  // 時間戳記
+               // .HasPrecision(15, 2)         // 金額
+               // .HasPrecision(15, 4)         // 價格/數量
+               // .HasMaxLength(20)            // 字串
+               .IsRequired();
+
+        // 新增 Index
+        builder.HasIndex(x => x.Field)
+               .HasDatabaseName("idx_{table}_{column}");
+    }
+}
+```
+
+### 3. 若是全新的 Table，需在 DbContext 新增 DbSet
+```csharp
+// src/PFM.Infrastructure/Persistence/PfmDbContext.cs
+public DbSet<{Resource}> {Resources} => Set<{Resource}>();
+```
+
+### 4. 執行 Migration
+```bash
+dotnet ef migrations add {MigrationName} \
+    --project src/PFM.Infrastructure \
+    --startup-project src/PFM.API
+```
+
+Migration 命名規則：
+- 新增 Table：`Add{Resource}Table`
+- 新增欄位：`Add{Field}To{Resource}`
+- 新增 Index：`Add{Resource}{Column}Index`
+
+### 5. 驗證產生的 Migration 檔
+確認以下型別對映：
+- 時間欄位型別為 `"timestamptz"` ✅
+- BIGSERIAL 有 `NpgsqlValueGenerationStrategy.IdentityAlwaysColumn` ✅
+- 金額欄位精度正確 ✅
+
+### 6. 套用到資料庫
+```bash
+dotnet ef database update \
+    --project src/PFM.Infrastructure \
+    --startup-project src/PFM.API
+```
 
 ---
 
-## 命名規範
+## 強制規範
 
-- Table：複數小寫 snake_case（`trades`, `price_history`）
-- Index：`idx_{table}_{columns}`
-- Unique index：`uniq_{table}_{columns}`（或直接用 `UNIQUE INDEX`）
-- 動作描述：`add`, `create`, `drop`, `alter`, `rename`
+| 用途 | EF Core 設定 |
+|---|---|
+| 主鍵 | `UseIdentityAlwaysColumn()` |
+| 時間戳記 | `HasColumnType("timestamptz")` |
+| 金額 | `HasPrecision(15, 2)` |
+| 價格 | `HasPrecision(15, 4)` |
+| 字串 | `HasMaxLength(N)` |
 
-## 範例 Migration 結構
-
-```sql
--- 000003_add_symbol_type_to_trades.up.sql
-ALTER TABLE trades
-    ADD COLUMN symbol_type VARCHAR(20) NOT NULL DEFAULT 'stock'
-        CHECK (symbol_type IN ('stock', 'etf', 'futures', 'options'));
-
-CREATE INDEX idx_trades_symbol_type ON trades (symbol_type);
-```
-
-```sql
--- 000003_add_symbol_type_to_trades.down.sql
-DROP INDEX IF EXISTS idx_trades_symbol_type;
-
-ALTER TABLE trades
-    DROP COLUMN IF EXISTS symbol_type;
-```
+- **禁止手寫 SQL Migration**，一律用 `dotnet ef migrations add`
+- Table 命名：複數小寫 snake_case
+- Column 命名：單數小寫 snake_case
+- Index 命名：`idx_{table}_{column(s)}`

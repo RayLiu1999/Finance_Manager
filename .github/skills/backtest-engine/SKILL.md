@@ -9,10 +9,209 @@ description: >
 argument-hint: "Describe the strategy or backtest task (e.g. 'implement RSI strategy')"
 ---
 
-# backtest-engine — 回測引擎設計
+# backtest-engine — 回測引擎設計（C#）
 
 > Phase 2 功能。回測引擎查詢本地 `price_history` table，不打外部 API。
 > **adj_close 是唯一正確的回測基準**，使用 `close` 會因除權息導致結果失真。
+
+## 架構設計
+
+```
+price_history (AdjClose)
+       ↓
+IStrategy.GenerateSignals(IReadOnlyList<PriceBar>) → IReadOnlyList<Signal>
+       ↓
+BacktestEngine.RunAsync(request) → BacktestResult
+       ↓
+PerformanceReport (Sharpe, MaxDrawdown, CAGR, WinRate)
+```
+
+## Strategy Interface
+
+```csharp
+// src/PFM.Application/Backtest/Strategies/IStrategy.cs
+public interface IStrategy
+{
+    string Name { get; }
+    IReadOnlyDictionary<string, object> Params { get; }
+    IReadOnlyList<Signal> GenerateSignals(IReadOnlyList<PriceBar> candles);
+}
+
+public record Signal(DateOnly Date, SignalAction Action, decimal Price, string Reason);
+public enum SignalAction { Buy, Sell }
+
+public record PriceBar(
+    DateOnly Date,
+    decimal Open, decimal High, decimal Low, decimal Close,
+    decimal AdjClose,  // 回測必用這個
+    long Volume);
+```
+
+## 回測引擎核心
+
+```csharp
+// src/PFM.Application/Backtest/BacktestEngine.cs
+public record BacktestRequest(
+    string Symbol,
+    string Market,
+    DateOnly From,
+    DateOnly To,
+    decimal InitCapital,
+    IStrategy Strategy,
+    decimal Commission = 0.001425m,
+    decimal Tax = 0.003m);
+
+public record BacktestResult(
+    IReadOnlyList<SimulatedTrade> Trades,
+    decimal FinalValue,
+    decimal TotalReturn,
+    decimal Cagr,
+    decimal SharpeRatio,
+    decimal MaxDrawdown,
+    decimal WinRate,
+    int TotalTrades,
+    int ProfitTrades,
+    IReadOnlyList<decimal> EquityCurve);
+
+public record SimulatedTrade(
+    DateOnly EntryDate, decimal EntryPrice,
+    DateOnly ExitDate, decimal ExitPrice,
+    decimal Quantity,
+    decimal PnL,
+    decimal PnLPercent);
+
+public class BacktestEngine
+{
+    private readonly PfmDbContext _db;
+
+    public async Task<Result<BacktestResult>> RunAsync(BacktestRequest req, CancellationToken ct)
+    {
+        var candles = await _db.PriceHistories
+            .AsNoTracking()
+            .Where(p => p.Symbol == req.Symbol && p.Market == req.Market
+                     && p.Date >= req.From && p.Date <= req.To)
+            .OrderBy(p => p.Date)
+            .Select(p => new PriceBar(p.Date, p.Open, p.High, p.Low, p.Close, p.AdjClose, p.Volume))
+            .ToListAsync(ct);
+
+        if (candles.Count == 0)
+            return Result.Failure<BacktestResult>(BacktestErrors.NoData);
+
+        var signals = req.Strategy.GenerateSignals(candles);
+        return Result.Success(Simulate(candles, signals, req));
+    }
+}
+```
+
+## 績效指標計算
+
+### CAGR（年化複合報酬率）
+```csharp
+public static decimal CalcCagr(decimal initialValue, decimal finalValue, int days)
+{
+    double years = days / 365.25;
+    if (years <= 0 || initialValue <= 0) return 0;
+    return (decimal)(Math.Pow((double)(finalValue / initialValue), 1 / years) - 1);
+}
+```
+
+### Max Drawdown（最大回撤）
+```csharp
+public static decimal CalcMaxDrawdown(IReadOnlyList<decimal> equityCurve)
+{
+    decimal maxDd = 0, peak = equityCurve[0];
+    foreach (var v in equityCurve)
+    {
+        if (v > peak) peak = v;
+        var dd = (peak - v) / peak;
+        if (dd > maxDd) maxDd = dd;
+    }
+    return maxDd;
+}
+```
+
+### Sharpe Ratio（年化）
+```csharp
+public static decimal CalcSharpe(IReadOnlyList<decimal> dailyReturns, decimal riskFreeRate = 0.02m)
+{
+    if (dailyReturns.Count < 2) return 0;
+    var mean = dailyReturns.Average();
+    var variance = dailyReturns.Sum(r => (r - mean) * (r - mean)) / (dailyReturns.Count - 1);
+    var std = (decimal)Math.Sqrt((double)variance);
+    if (std == 0) return 0;
+    // 年化：sqrt(252) 適用日報酬
+    return (mean - riskFreeRate / 252) / std * (decimal)Math.Sqrt(252);
+}
+```
+
+## 內建策略實作
+
+### 指標計算輔助
+```csharp
+public static class Indicators
+{
+    public static decimal[] Sma(decimal[] prices, int period) { ... }
+    public static decimal[] Ema(decimal[] prices, int period) { ... }
+    public static decimal[] Rsi(decimal[] prices, int period) { ... }
+    public static (decimal[] Upper, decimal[] Mid, decimal[] Lower)
+        BollingerBands(decimal[] prices, int period, decimal stdMult = 2) { ... }
+}
+```
+
+### MA 交叉策略
+```csharp
+public class MaCrossStrategy : IStrategy
+{
+    public string Name => "MACross";
+    public int FastPeriod { get; init; } = 5;
+    public int SlowPeriod { get; init; } = 20;
+    // 黃金交叉 → Buy，死亡交叉 → Sell
+}
+```
+
+### RSI 策略
+```csharp
+public class RsiStrategy : IStrategy
+{
+    public int Period { get; init; } = 14;
+    public decimal Oversold { get; init; } = 30;    // 觸發 Buy
+    public decimal Overbought { get; init; } = 70;  // 觸發 Sell
+}
+```
+
+## 回測 API 端點
+
+```
+POST /api/v1/backtest/run
+Request:
+{
+  "symbol": "2330",
+  "market": "TW",
+  "from": "2020-01-01",
+  "to": "2024-12-31",
+  "strategy": "MACross",
+  "params": { "FastPeriod": 5, "SlowPeriod": 20 },
+  "initCapital": 1000000
+}
+Response:
+{
+  "data": {
+    "totalReturn": 0.342,
+    "cagr": 0.078,
+    "sharpeRatio": 1.23,
+    "maxDrawdown": 0.187,
+    "winRate": 0.556,
+    "equityCurve": [...],
+    "trades": [...]
+  }
+}
+```
+
+## 前端回測頁面
+
+回測頁面需要的 ECharts 圖表：
+1. **報酬曲線**（折線圖）：策略資產 vs Buy & Hold 比較
+2. **K 線圖 + 進出場標記**（candlestick + scatter）
 
 ## 架構設計
 

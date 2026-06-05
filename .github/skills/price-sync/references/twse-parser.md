@@ -27,47 +27,35 @@ GET https://www.twse.com.tw/exchangeReport/STOCK_DAY
 
 ## 解析邏輯
 
-```go
-func parseTWSEDate(dateStr string) (time.Time, error) {
+```csharp
+private static DateOnly ParseTwseDate(string dateStr)
+{
     // 民國年 113/01/02 → 西元 2024/01/02
-    parts := strings.Split(dateStr, "/")
-    if len(parts) != 3 {
-        return time.Time{}, fmt.Errorf("invalid date format: %s", dateStr)
-    }
-    year, err := strconv.Atoi(parts[0])
-    if err != nil {
-        return time.Time{}, fmt.Errorf("invalid year: %w", err)
-    }
-    return time.Parse("2006/01/02",
-        fmt.Sprintf("%d/%s/%s", year+1911, parts[1], parts[2]))
+    var parts = dateStr.Split('/');
+    var year = int.Parse(parts[0]) + 1911;
+    return DateOnly.Parse($"{year}/{parts[1]}/{parts[2]}");
 }
 
-func cleanPrice(s string) float64 {
-    s = strings.TrimSpace(s)
-    s = strings.ReplaceAll(s, ",", "")
-    if s == "--" || s == "" {
-        return 0
-    }
-    f, _ := strconv.ParseFloat(s, 64)
-    return f
+private static decimal CleanPrice(string s)
+{
+    s = s.Trim().Replace(",", "");
+    return s is "--" or "" ? 0 : decimal.Parse(s);
 }
 
-func parseTWSERow(row []string) (OHLCV, error) {
-    date, err := parseTWSEDate(row[0])
-    if err != nil {
-        return OHLCV{}, err
-    }
-    volume, _ := strconv.ParseInt(strings.ReplaceAll(row[1], ",", ""), 10, 64)
-    return OHLCV{
-        Date:   date,
-        Open:   cleanPrice(row[3]),
-        High:   cleanPrice(row[4]),
-        Low:    cleanPrice(row[5]),
-        Close:  cleanPrice(row[6]),
-        Volume: volume / 1000, // 轉換為張數（1張=1000股）
-        Source: "twse",
-        // AdjClose 需從 FinMind 補充
-    }, nil
+private static PriceBar ParseTwseRow(string[] row)
+{
+    var date   = ParseTwseDate(row[0]);
+    var volume = long.Parse(row[1].Replace(",", "")) / 1000; // 轉換為張數（1張=1000股）
+    return new PriceBar(
+        Date:     date,
+        Open:     CleanPrice(row[3]),
+        High:     CleanPrice(row[4]),
+        Low:      CleanPrice(row[5]),
+        Close:    CleanPrice(row[6]),
+        Volume:   volume,
+        AdjClose: 0,  // 需從 FinMind 補充
+        Source:   "twse"
+    );
 }
 ```
 

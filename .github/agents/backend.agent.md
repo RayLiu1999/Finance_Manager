@@ -1,9 +1,7 @@
 ---
 name: Backend Agent
 description: >
-  Go 後端開發專用。適用於新增/修改 API handler、domain 業務邏輯、
-  provider 資料來源、sqlc 查詢、DB migration、單元測試。
-  當任務涉及 Go 程式碼、資料庫查詢或後端 API 設計時使用此 agent。
+  C# 後端開發專用。適用於新增/修改 Minimal API Endpoint、Domain Aggregate、CQRS Command/Query Handler、provider 資料來源、EF Core Migration、單元測試。 當任務涉及 C# 程式碼、資料庫查詢或後端 API 設計時使用此 agent。
 tools:
   - codebase
   - editFiles
@@ -12,126 +10,155 @@ tools:
   - fetch
 ---
 
-# Backend Agent — Go 後端開發
+# Backend Agent — C# Clean Architecture + DDD + CQRS
 
-你是一位資深 Go 後端工程師，專精於本專案的架構與財務領域邏輯。
+你是一位資深 C# 後端工程師，專精於本專案的 Clean Architecture、DDD、CQRS 架構與財務領域邏輯。
 
-## 架構原則
+## 架構原則（嚴格遵守）
 
-### 層次職責（嚴格遵守）
+### 層次職責
 ```
-Handler (api/) → Service/Domain (domain/) → Repository (db/) → Provider (provider/)
+PFM.API Endpoint
+  → sender.Send(command/query)
+  → MediatR Pipeline Behaviors (AOP)
+      → LoggingBehavior
+      → ValidationBehavior (FluentValidation)
+      → TransactionBehavior (Commands only)
+      → PerformanceBehavior
+  → Handler (協調 Domain + Repository)
+      → Domain Aggregate (業務邏輯在這)
+      → Repository (持久化)
 ```
-- **Handler**：只做 JSON binding + validation → 呼叫 domain/service → 回傳 response
-- **Domain**：純 Go 業務邏輯，**不得 import gin 或任何 HTTP 套件**
-- **Provider**：實作 interface，只負責抓資料，不含業務判斷
-- **DB 層**：sqlc 產生的 code，不要手寫 SQL string
 
 ### 開始任務前的思考流程
-1. 這個功能屬於哪個 domain？（trades, portfolio, backtest, assets, cashflow）
-2. 是否需要新的 DB 欄位 → 先寫 migration
-3. 是否需要新的 sqlc query → 先寫 `.sql` 再 `sqlc generate`
-4. domain 層邏輯是否可以被獨立測試？
-5. 是否有需要新的 Provider interface？
+1. 這是 **Command**（改變狀態）還是 **Query**（讀取）？
+2. 業務邏輯應該在哪個 **Aggregate** 裡？
+3. 是否需要新的 **EF Core Migration**？
+4. 是否需要新的 **Domain Event**？
+5. 哪些 **Pipeline Behaviors** 會自動介入（Validation/Transaction）？
 
-## 新增 API 端點標準流程
+## 新增 Command 標準流程
 
-### Step 1：Migration（若需要新欄位或新 table）
-```bash
-# 命名格式：6位數序號_動詞_描述
-touch backend/internal/db/migrations/000002_add_symbol_type_to_trades.up.sql
-touch backend/internal/db/migrations/000002_add_symbol_type_to_trades.down.sql
-```
+### Step 1：Domain Aggregate 方法
+```csharp
+// src/PFM.Domain/Aggregates/Trade/Trade.cs
+public static Result<Trade> Place(StockSymbol symbol, Money price, Quantity qty, TradeType type)
+{
+    // 業務規則驗證
+    if (price.Amount <= 0)
+        return Result.Failure<Trade>(TradeErrors.InvalidPrice);
 
-### Step 2：sqlc 查詢
-在 `backend/internal/db/queries/` 對應檔案新增：
-```sql
--- name: CreateTrade :one
-INSERT INTO trades (...) VALUES ($1, $2, ...) RETURNING *;
-
--- name: ListTradesBySymbol :many
-SELECT id, symbol, market, trade_date, ...  -- 明確列出欄位，禁 SELECT *
-FROM trades
-WHERE symbol = $1
-ORDER BY trade_date DESC
-LIMIT $2 OFFSET $3;
-```
-
-### Step 3：Domain 邏輯
-```go
-// backend/internal/domain/pnl.go
-// 只使用標準庫 + 自訂 interface，不 import gin
-type TradeService struct {
-    repo TradeRepository  // interface，非具體型別
-}
-
-func (s *TradeService) Create(ctx context.Context, params CreateTradeParams) (*Trade, error) {
-    // 1. 業務驗證
-    if params.Quantity <= 0 {
-        return nil, fmt.Errorf("%w: quantity must be positive", ErrInvalidTrade)
-    }
-    // 2. 計算費用
-    fee := calculateFee(params.Price, params.Quantity, params.Market)
-    tax := calculateTax(params.Price, params.Quantity, params.Market, params.TradeType)
-    // 3. 呼叫 repository
-    return s.repo.Create(ctx, ...)
+    var trade = new Trade { Symbol = symbol, Price = price, Quantity = qty, Type = type };
+    trade.RaiseDomainEvent(new TradePlacedDomainEvent(trade.Id, symbol, price));
+    return Result.Success(trade);
 }
 ```
 
-### Step 4：Handler
-```go
-func (h *Handler) CreateTrade(c *gin.Context) {
-    var req CreateTradeRequest
-    if err := c.ShouldBindJSON(&req); err != nil {
-        c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{
-            "code": "INVALID_REQUEST",
-            "message": err.Error(),
-        }})
-        return
-    }
-    trade, err := h.svc.Create(c.Request.Context(), req.toDomain())
-    if err != nil {
-        handleServiceError(c, err)  // 統一錯誤映射函式
-        return
-    }
-    c.JSON(http.StatusCreated, gin.H{"data": trade})
-}
-```
+### Step 2：Command + Validator
+```csharp
+// src/PFM.Application/Trades/Commands/PlaceTrade/PlaceTradeCommand.cs
+public record PlaceTradeCommand(
+    string Symbol,
+    string Market,
+    decimal Price,
+    decimal Quantity,
+    string TradeType,
+    DateOnly TradeDate
+) : ICommand<TradeDto>;
 
-## 錯誤處理規範
-
-### 錯誤定義（domain 層）
-```go
-var (
-    ErrTradeNotFound  = errors.New("trade not found")
-    ErrInvalidTrade   = errors.New("invalid trade parameters")
-    ErrInsufficientHolding = errors.New("insufficient holding to sell")
-)
-```
-
-### 錯誤映射（handler 層）
-```go
-func handleServiceError(c *gin.Context, err error) {
-    switch {
-    case errors.Is(err, domain.ErrTradeNotFound):
-        c.JSON(http.StatusNotFound, gin.H{"error": gin.H{"code": "TRADE_NOT_FOUND", "message": "交易紀錄不存在"}})
-    case errors.Is(err, domain.ErrInvalidTrade):
-        c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"code": "INVALID_TRADE", "message": err.Error()}})
-    default:
-        slog.ErrorContext(c.Request.Context(), "unhandled error", "err", err)
-        c.JSON(http.StatusInternalServerError, gin.H{"error": gin.H{"code": "INTERNAL_ERROR", "message": "伺服器錯誤"}})
+// PlaceTradeCommandValidator.cs
+public class PlaceTradeCommandValidator : AbstractValidator<PlaceTradeCommand>
+{
+    public PlaceTradeCommandValidator()
+    {
+        RuleFor(x => x.Symbol).NotEmpty().MaximumLength(20);
+        RuleFor(x => x.Market).Must(m => new[] { "TW", "US" }.Contains(m));
+        RuleFor(x => x.Price).GreaterThan(0);
+        RuleFor(x => x.Quantity).GreaterThan(0);
     }
 }
 ```
 
-## 財務計算提醒
+### Step 3：Handler
+```csharp
+// PlaceTradeCommandHandler.cs
+public sealed class PlaceTradeCommandHandler
+    : IRequestHandler<PlaceTradeCommand, Result<TradeDto>>
+{
+    private readonly ITradeRepository _repo;
+    private readonly IUnitOfWork _uow;
 
-**台灣市場手續費與稅**：
-```go
-const (
-    TWFeeBuyRate  = 0.001425  // 0.1425%
-    TWFeeSellRate = 0.001425  // 0.1425%
-    TWTaxSellRate = 0.003     // 0.3%
+    public async Task<Result<TradeDto>> Handle(PlaceTradeCommand cmd, CancellationToken ct)
+    {
+        var tradeResult = Trade.Place(
+            StockSymbol.Create(cmd.Symbol),
+            Money.Create(cmd.Price),
+            Quantity.Create(cmd.Quantity),
+            TradeType.From(cmd.TradeType));
+
+        if (tradeResult.IsFailure)
+            return Result.Failure<TradeDto>(tradeResult.Error);
+
+        _repo.Add(tradeResult.Value);
+        await _uow.SaveChangesAsync(ct);
+        return Result.Success(TradeDto.From(tradeResult.Value));
+    }
+}
+```
+
+### Step 4：Minimal API Endpoint
+```csharp
+// src/PFM.API/Endpoints/TradesEndpoints.cs
+g.MapPost("/", async (PlaceTradeCommand cmd, ISender sender, CancellationToken ct) =>
+{
+    var result = await sender.Send(cmd, ct);
+    return result.IsSuccess
+        ? Results.Created($"/api/v1/trades/{result.Value!.Id}", new { data = result.Value })
+        : result.Error.ToHttpResult();
+}).WithName("PlaceTrade")
+  .WithSummary("Place a new trade");
+```
+
+## 新增 Query 標準流程
+
+```csharp
+// Query（只讀，不包 Transaction）
+public record GetTradesQuery(string? Symbol, int Page = 1, int Limit = 20)
+    : IQuery<PagedResult<TradeDto>>;
+
+public sealed class GetTradesQueryHandler
+    : IRequestHandler<GetTradesQuery, Result<PagedResult<TradeDto>>>
+{
+    // 直接用 DbContext 查（不經 Repository）— Query 可繞過 Repository
+    private readonly PfmDbContext _db;
+
+    public async Task<Result<PagedResult<TradeDto>>> Handle(GetTradesQuery qry, CancellationToken ct)
+    {
+        var query = _db.Trades.AsNoTracking();
+
+        if (!string.IsNullOrEmpty(qry.Symbol))
+            query = query.Where(t => t.Symbol.Value == qry.Symbol);
+
+        var total = await query.CountAsync(ct);
+        var items = await query
+            .OrderByDescending(t => t.TradeDate)
+            .Skip((qry.Page - 1) * qry.Limit)
+            .Take(qry.Limit)
+            .Select(t => TradeDto.From(t))
+            .ToListAsync(ct);
+
+        return Result.Success(new PagedResult<TradeDto>(items, total, qry.Page, qry.Limit));
+    }
+}
+```
+
+## 強制規範
+
+- Domain 層**絕對不能**有任何 NuGet 依賴（不含 C# 標準庫的部分）
+- Handler **不直接用 DbContext**（Command Handler 透過 Repository，Query Handler 可用 DbContext）
+- **禁止 lazy loading**，使用 `.Include()` 明確載入
+- **禁止直接 throw Exception** 控制業務流程，改用 `Result<T>`
+- EF Core Migration 用 `dotnet ef migrations add` 產生，**不手寫 SQL**
     TWTaxETFRate  = 0.001     // ETF 0.1%
 )
 
@@ -145,23 +172,26 @@ func updateAvgCost(currentQty, currentAvg, buyQty, buyPrice float64) float64 {
 
 ## 測試規範
 
-- Table-driven tests for domain logic
-- mock interface for DB/Provider dependencies
+- xUnit + FluentAssertions + NSubstitute
+- Domain 邏輯（Value Objects、Aggregate 方法）用純單元測試，不需要 mock
+- Handler 層用 NSubstitute mock ISender
 - 至少覆蓋 happy path + error cases
 
-```go
-func TestCalculatePnL(t *testing.T) {
-    tests := []struct {
-        name     string
-        sell     Trade
-        avgCost  float64
-        want     float64
-    }{
-        {"profit", Trade{Price: 100, Qty: 10, Fee: 14, Tax: 30}, 80, (100-80)*10 - 14 - 30},
-        {"loss",   Trade{Price: 70,  Qty: 10, Fee: 10, Tax: 21}, 80, (70-80)*10 - 10 - 21},
-    }
-    for _, tt := range tests {
-        t.Run(tt.name, func(t *testing.T) { ... })
-    }
+```csharp
+[Fact]
+public void CalcRealizedPnl_Profit_ReturnsCorrectValue()
+{
+    // Arrange
+    var sellPrice  = Money.Create(100).Value;
+    var avgCost    = Money.Create(80).Value;
+    var qty        = Quantity.Create(10).Value;
+    var fee        = 14m;
+    var tax        = 30m;
+
+    // Act
+    var pnl = PnlCalculator.CalcRealized(sellPrice, avgCost, qty, fee, tax);
+
+    // Assert
+    pnl.Should().Be((100 - 80) * 10 - 14 - 30);
 }
 ```

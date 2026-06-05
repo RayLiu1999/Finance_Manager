@@ -1,83 +1,133 @@
 ---
-applyTo: "backend/**/*.go"
+applyTo: "backend/**/*.cs"
 ---
 
-# Go 後端編碼規範
+# C# 後端編碼規範（Clean Architecture + DDD + CQRS）
 
 ## 基本原則
 
-1. **架構分層不可越界**：`api/` → `domain/` → `db/`，禁止跨層 import
-2. **domain 層零框架依賴**：`internal/domain/` 不得 import `github.com/gin-gonic/gin`
-3. **所有函式必須接收 `ctx context.Context` 作為第一個參數**（main/init 除外）
+1. **架構分層不可越界**：`PFM.API` → `PFM.Application` → `PFM.Domain`，禁止跨層依賴
+2. **Domain 層零 NuGet 依賴**：`PFM.Domain` 不得 reference 任何外部套件
+3. **Endpoint 只呼叫 `sender.Send()`**，不寫任何業務邏輯
+4. **所有跨層錯誤使用 `Result<T>` Pattern**，不用 throw/catch 控制流程
 
-## 錯誤處理
+## 錯誤處理（Result Pattern）
 
-```go
-// ✅ 正確：用 %w 保留錯誤鏈
-return fmt.Errorf("GetTradeByID id=%d: %w", id, err)
+```csharp
+// ✅ 正確：回傳 Result<T>
+public async Task<Result<TradeDto>> Handle(PlaceTradeCommand cmd, CancellationToken ct)
+{
+    if (cmd.Price <= 0)
+        return Result.Failure<TradeDto>(TradeErrors.InvalidPrice);
+    // ...
+    return Result.Success(TradeDto.From(trade));
+}
 
-// ❌ 錯誤：丟失原始錯誤資訊
-return errors.New("failed to get trade")
-
-// ✅ 錯誤判斷用 errors.Is / errors.As
-if errors.Is(err, domain.ErrTradeNotFound) { ... }
+// ❌ 錯誤：用 Exception 控制業務流程
+throw new ArgumentException("Price must be positive");
 ```
 
 ## 命名規範
 
-- Package：全小寫，不含底線（`api`, `domain`, `provider`）
-- Interface：名詞，不加 `-er` 前綴（`PriceProvider`，非 `PriceGetter`）
-- struct 欄位：大寫開頭 CamelCase
-- 常數：全大寫 + 底線（`TWFeeBuyRate`）
-- 測試函式：`Test{FuncName}_{Scenario}`（`TestCreateTrade_Success`）
+- Class/Interface：PascalCase（`TradeRepository`, `ITradeRepository`）
+- Interface：以 `I` 開頭（`ITradeRepository`, `IPriceProvider`）
+- record Command/Query：以動詞 + 名詞 + Command/Query 命名（`PlaceTradeCommand`, `GetTradesQuery`）
+- Async 方法：以 `Async` 結尾（`GetByIdAsync`, `SaveChangesAsync`）
+- 測試方法：`MethodName_Scenario_ExpectedResult`（`PlaceTrade_WithNegativePrice_ReturnsFailure`）
 
-## Handler 規範
+## Minimal API Endpoint 規範
 
-```go
-// 完整的 handler 必須包含：
-// 1. JSON binding
-// 2. 業務呼叫（傳 ctx）
-// 3. 錯誤映射（handleServiceError）
-// 4. 成功 response
-func (h *Handler) CreateXxx(c *gin.Context) {
-    var req XxxRequest
-    if err := c.ShouldBindJSON(&req); err != nil {
-        c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{
-            "code": "INVALID_REQUEST", "message": err.Error(),
-        }})
-        return
+```csharp
+// Endpoint 只做路由 + 呼叫 MediatR，不寫業務邏輯
+public static class TradesEndpoints
+{
+    public static void MapTrades(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/api/v1/trades").WithTags("Trades");
+
+        g.MapPost("/", async (PlaceTradeCommand cmd, ISender sender, CancellationToken ct) =>
+        {
+            var result = await sender.Send(cmd, ct);
+            return result.IsSuccess
+                ? Results.Created($"/api/v1/trades/{result.Value!.Id}", new { data = result.Value })
+                : result.Error.ToHttpResult();
+        });
+
+        g.MapGet("/", async ([AsParameters] GetTradesQuery qry, ISender sender, CancellationToken ct) =>
+        {
+            var result = await sender.Send(qry, ct);
+            return result.IsSuccess
+                ? Results.Ok(new { data = result.Value!.Items, meta = result.Value.Meta })
+                : result.Error.ToHttpResult();
+        });
     }
-    result, err := h.svc.Create(c.Request.Context(), req.toDomain())
-    if err != nil {
-        handleServiceError(c, err)
-        return
-    }
-    c.JSON(http.StatusCreated, gin.H{"data": result})
 }
 ```
 
-## 結構體設計
+## CQRS Handler 規範
 
-```go
-// 依賴透過 interface 注入
-type Handler struct {
-    svc TradeServiceInterface  // interface，不是具體 struct
-    log *slog.Logger
+```csharp
+// Command Handler — 協調 Domain + Repository
+public sealed class PlaceTradeCommandHandler
+    : IRequestHandler<PlaceTradeCommand, Result<TradeDto>>
+{
+    private readonly ITradeRepository _repo;
+    private readonly IUnitOfWork _uow;
+    private readonly ILogger<PlaceTradeCommandHandler> _logger;
+
+    public async Task<Result<TradeDto>> Handle(PlaceTradeCommand cmd, CancellationToken ct)
+    {
+        // 1. 呼叫 Domain 工廠方法（業務邏輯在 Domain 裡）
+        var tradeResult = Trade.Place(
+            StockSymbol.Create(cmd.Symbol),
+            Money.Create(cmd.Price),
+            Quantity.Create(cmd.Quantity),
+            TradeType.From(cmd.TradeType));
+
+        if (tradeResult.IsFailure)
+            return Result.Failure<TradeDto>(tradeResult.Error);
+
+        // 2. 持久化
+        _repo.Add(tradeResult.Value);
+        await _uow.SaveChangesAsync(ct);
+
+        _logger.LogInformation("Trade placed {TradeId} {Symbol}", tradeResult.Value.Id, cmd.Symbol);
+        return Result.Success(TradeDto.From(tradeResult.Value));
+    }
 }
+```
 
-// 建構函式
-func NewHandler(svc TradeServiceInterface) *Handler {
-    return &Handler{svc: svc, log: slog.Default()}
+## Domain Aggregate 規範
+
+```csharp
+public sealed class Trade : AggregateRoot<TradeId>
+{
+    private Trade() { }  // EF Core private constructor
+
+    public StockSymbol Symbol { get; private set; } = null!;
+    public Money Price { get; private set; } = null!;
+    public Quantity Quantity { get; private set; } = null!;
+
+    // 工廠方法：業務邏輯在這，不在 Handler
+    public static Result<Trade> Place(StockSymbol symbol, Money price, Quantity qty, TradeType type)
+    {
+        if (price.Amount <= 0)
+            return Result.Failure<Trade>(TradeErrors.InvalidPrice);
+
+        var trade = new Trade { Symbol = symbol, Price = price, Quantity = qty };
+        trade.RaiseDomainEvent(new TradePlacedDomainEvent(trade.Id, symbol, price));
+        return Result.Success(trade);
+    }
 }
 ```
 
 ## 日誌
 
-```go
-// 使用 slog，必須帶 ctx，必須使用 key-value 格式
-slog.InfoContext(ctx, "trade created", "trade_id", id, "symbol", symbol)
-slog.WarnContext(ctx, "slow query", "duration_ms", elapsed.Milliseconds())
-slog.ErrorContext(ctx, "db error", "err", err, "query", "GetTradeByID")
+```csharp
+// 使用 Serilog，structured logging
+_logger.LogInformation("Trade placed {TradeId} {Symbol}", trade.Id, trade.Symbol);
+_logger.LogWarning("Slow query {QueryName} took {ElapsedMs}ms", queryName, elapsed);
+_logger.LogError("DB error in {Handler}: {Error}", nameof(PlaceTradeCommandHandler), ex.Message);
 
 // 禁止 log.Printf、fmt.Println
 ```

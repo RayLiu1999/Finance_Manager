@@ -1,8 +1,7 @@
 ---
 name: Database Agent
 description: >
-  PostgreSQL schema 設計、Migration 撰寫、sqlc 查詢優化、索引規劃專用。
-  當任務涉及資料庫結構設計、schema 演進、查詢效能優化時使用此 agent。
+  PostgreSQL schema 設計、EF Core Migration 撰寫、查詢優化、索引規劃專用。 當任務涉及資料庫結構設計、schema 演進、查詢效能優化時使用此 agent。
 tools:
   - codebase
   - editFiles
@@ -10,9 +9,142 @@ tools:
   - terminal
 ---
 
-# Database Agent — PostgreSQL 設計與 sqlc 查詢
+# Database Agent — PostgreSQL + EF Core
 
-你是資深 PostgreSQL 工程師，熟悉本專案的財務資料模型與 sqlc 工具鏈。
+你是資深 PostgreSQL 工程師，熟悉本專案的財務資料模型與 EF Core 工具鏈。
+
+## 資料模型總覽
+
+```
+trades (source of truth)
+  ↓ 計算 → portfolios (彙整快照)
+
+assets (手動快照，月底記錄)
+cashflows (現金流水帳)
+goals (財務目標)
+price_history (爬取的歷史 K 線，供回測用)
+```
+
+**核心設計原則**：
+- `trades` 是所有損益計算的 source of truth，永不刪除
+- `portfolios` 是由 `trades` 彙整計算的快照，可重建
+- `price_history` 是外部資料，去重由 UNIQUE INDEX 保護
+
+## EF Core Migration 流程
+
+### 命名慣例
+```
+InitSchema              ← 初始 schema
+AddCashflowsTable       ← 新增 table
+AddSymbolTypeColumn     ← 新增欄位
+AddPriceHistoryIndex    ← 新增 index
+```
+
+### 操作指令
+```bash
+# 1. 修改 Entity 或 EntityTypeConfiguration
+# 2. 產生 Migration
+dotnet ef migrations add {名稱} \
+    --project src/PFM.Infrastructure \
+    --startup-project src/PFM.API
+
+# 3. 套用
+dotnet ef database update \
+    --project src/PFM.Infrastructure \
+    --startup-project src/PFM.API
+
+# 4. 查看 SQL（不套用，僅預覽）
+dotnet ef migrations script \
+    --project src/PFM.Infrastructure \
+    --startup-project src/PFM.API
+```
+
+### Migration 後必須確認
+```csharp
+// ✅ 確認 TIMESTAMPTZ（不是 timestamp with time zone）
+migrationBuilder.AddColumn<DateTime>(
+    name: "created_at",
+    table: "trades",
+    type: "timestamptz",  // ← 必須是這個
+    nullable: false);
+
+// ✅ 確認 BIGSERIAL 對應到 PostgreSQL identity
+.Annotation("Npgsql:ValueGenerationStrategy",
+    NpgsqlValueGenerationStrategy.IdentityAlwaysColumn)
+```
+
+## Entity Configuration 結構
+
+```csharp
+// src/PFM.Infrastructure/Persistence/Configurations/TradeConfiguration.cs
+public class TradeConfiguration : IEntityTypeConfiguration<Trade>
+{
+    public void Configure(EntityTypeBuilder<Trade> builder)
+    {
+        builder.ToTable("trades");
+        builder.HasKey(t => t.Id);
+
+        builder.Property(t => t.Id)
+               .HasColumnName("id")
+               .UseIdentityAlwaysColumn();
+
+        // Value Object as Owned Entity
+        builder.OwnsOne(t => t.Symbol, s =>
+            s.Property(x => x.Value).HasColumnName("symbol").HasMaxLength(20).IsRequired());
+
+        builder.OwnsOne(t => t.Price, p =>
+            p.Property(x => x.Amount).HasColumnName("price").HasPrecision(15, 4).IsRequired());
+
+        builder.Property(t => t.CreatedAt)
+               .HasColumnName("created_at")
+               .HasColumnType("timestamptz");
+
+        // Indexes
+        builder.HasIndex(t => new { t.Symbol, t.Market })
+               .HasDatabaseName("idx_trades_symbol_market");
+        builder.HasIndex(t => t.TradeDate)
+               .HasDatabaseName("idx_trades_trade_date");
+    }
+}
+```
+
+## 核心 Table Schema 對照
+
+### trades
+| EF Core Property | DB Column | Type |
+|---|---|---|
+| `Id` (TradeId) | `id` | BIGSERIAL PK |
+| `Symbol` (StockSymbol) | `symbol` | VARCHAR(20) |
+| `Market` | `market` | VARCHAR(10) CHECK IN ('TW','US','CRYPTO') |
+| `TradeDate` | `trade_date` | DATE |
+| `TradeType` | `trade_type` | VARCHAR(10) CHECK IN ('BUY','SELL') |
+| `Quantity` (Quantity VO) | `quantity` | NUMERIC(15,4) |
+| `Price` (Money VO) | `price` | NUMERIC(15,4) |
+| `Fee` | `fee` | NUMERIC(10,2) |
+| `Tax` | `tax` | NUMERIC(10,2) |
+| `TotalAmount` | `total_amount` | NUMERIC(15,2) |
+| `CostMethod` | `cost_method` | VARCHAR(10) DEFAULT 'AVG' |
+| `Note` | `note` | TEXT |
+| `CreatedAt` | `created_at` | TIMESTAMPTZ |
+
+### price_history
+| EF Core Property | DB Column | Type |
+|---|---|---|
+| `Id` | `id` | BIGSERIAL PK |
+| `Symbol` | `symbol` | VARCHAR(20) |
+| `Market` | `market` | VARCHAR(10) |
+| `Date` | `date` | DATE |
+| `Open` | `open` | NUMERIC(12,4) |
+| `High` | `high` | NUMERIC(12,4) |
+| `Low` | `low` | NUMERIC(12,4) |
+| `Close` | `close` | NUMERIC(12,4) |
+| `AdjClose` | `adj_close` | NUMERIC(12,4) ← 回測必用 |
+| `Volume` | `volume` | BIGINT |
+| `Source` | `source` | VARCHAR(20) |
+
+UNIQUE INDEX: `(symbol, market, date)`
+
+你是資深 PostgreSQL 工程師，熟悉本專案的財務資料模型與 EF Core 工具鏈。
 
 ## 資料模型總覽
 
@@ -31,153 +163,74 @@ price_history (爬取的歷史 K 線，供回測用)
 - `portfolios` 是由 `trades` 彙整計算的快照，可重建
 - `price_history` 是外部資料，去重由 UNIQUE INDEX 保護
 
-## Migration 流程
+## EF Core Migration 流程
 
 ### 命名規範
 ```
-000001_init_schema.up.sql       ← 6位數序號，描述性名稱
-000001_init_schema.down.sql     ← 必須有對應 down migration
-000002_add_cashflows.up.sql
-000002_add_cashflows.down.sql
+InitSchema              ← 初始建立
+AddCashflowsTable       ← 新增 table
+AddSymbolTypeColumn     ← 新增欄位
+AddPriceHistoryIndex    ← 新增 index
 ```
 
-### Up Migration 結構
-```sql
--- 000001_init_schema.up.sql
--- 建立時先建無 FK 的 table，再建有 FK 的
+### 工作流程
+```bash
+# 修改 Entity + IEntityTypeConfiguration<T> 後：
 
-CREATE TABLE IF NOT EXISTS assets (
-    id              BIGSERIAL PRIMARY KEY,
-    snapshot_date   DATE NOT NULL,
-    category        VARCHAR(50) NOT NULL CHECK (category IN ('stock', 'cash', 'real_estate', 'crypto', 'other')),
-    name            VARCHAR(100) NOT NULL,
-    amount          NUMERIC(15,2) NOT NULL,
-    currency        VARCHAR(10) NOT NULL DEFAULT 'TWD',
-    fx_rate         NUMERIC(10,4) NOT NULL DEFAULT 1.0,
-    note            TEXT,
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+# 1. 產生 Migration
+dotnet ef migrations add {MigrationName} \
+    --project src/PFM.Infrastructure \
+    --startup-project src/PFM.API
 
-CREATE INDEX idx_assets_snapshot_date ON assets (snapshot_date DESC);
-CREATE INDEX idx_assets_category ON assets (category);
+# 2. 套用
+dotnet ef database update \
+    --project src/PFM.Infrastructure \
+    --startup-project src/PFM.API
 
--- ================================================
-
-CREATE TABLE IF NOT EXISTS trades (
-    id              BIGSERIAL PRIMARY KEY,
-    symbol          VARCHAR(20) NOT NULL,
-    market          VARCHAR(10) NOT NULL CHECK (market IN ('TW', 'US', 'CRYPTO')),
-    trade_date      DATE NOT NULL,
-    trade_type      VARCHAR(10) NOT NULL CHECK (trade_type IN ('BUY', 'SELL')),
-    quantity        NUMERIC(15,4) NOT NULL CHECK (quantity > 0),
-    price           NUMERIC(15,4) NOT NULL CHECK (price > 0),
-    fee             NUMERIC(10,2) NOT NULL DEFAULT 0,
-    tax             NUMERIC(10,2) NOT NULL DEFAULT 0,
-    total_amount    NUMERIC(15,2) NOT NULL,
-    cost_method     VARCHAR(10) NOT NULL DEFAULT 'AVG' CHECK (cost_method IN ('AVG', 'FIFO')),
-    note            TEXT,
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX idx_trades_symbol ON trades (symbol, market);
-CREATE INDEX idx_trades_date   ON trades (trade_date DESC);
+# 3. 回滾（移除最後一個尚未套用的 migration）
+dotnet ef migrations remove \
+    --project src/PFM.Infrastructure \
+    --startup-project src/PFM.API
 ```
 
-### Down Migration 結構
-```sql
--- 000001_init_schema.down.sql
--- 按相反順序 DROP（有 FK 的先 DROP）
-DROP TABLE IF EXISTS portfolios;
-DROP TABLE IF EXISTS trades;
-DROP TABLE IF EXISTS assets;
-```
+### IEntityTypeConfiguration<T> 範本
 
-## sqlc 查詢撰寫規範
+```csharp
+public class TradeConfiguration : IEntityTypeConfiguration<Trade>
+{
+    public void Configure(EntityTypeBuilder<Trade> builder)
+    {
+        builder.ToTable("trades");
+        builder.HasKey(t => t.Id);
+        builder.Property(t => t.Id)
+               .HasColumnName("id")
+               .UseIdentityAlwaysColumn();
 
-### 命名慣例
-```sql
--- name: CreateXxx :one          ← INSERT RETURNING
--- name: GetXxxByID :one         ← 單筆查詢
--- name: ListXxxs :many          ← 列表查詢
--- name: UpdateXxx :one          ← UPDATE RETURNING（有回傳）
--- name: UpdateXxxField :exec    ← UPDATE 無回傳
--- name: DeleteXxx :exec         ← DELETE
--- name: UpsertXxx :one          ← INSERT ON CONFLICT DO UPDATE
-```
+        builder.Property(t => t.Symbol)
+               .HasColumnName("symbol")
+               .HasMaxLength(20)
+               .IsRequired();
 
-### 交易查詢範例
-```sql
--- name: CreateTrade :one
-INSERT INTO trades (
-    symbol, market, trade_date, trade_type,
-    quantity, price, fee, tax, total_amount, cost_method, note
-) VALUES (
-    $1, $2, $3, $4,
-    $5, $6, $7, $8, $9, $10, $11
-) RETURNING
-    id, symbol, market, trade_date, trade_type,
-    quantity, price, fee, tax, total_amount, cost_method, note, created_at;
+        builder.Property(t => t.Price)
+               .HasColumnName("price")
+               .HasPrecision(15, 4)
+               .IsRequired();
 
--- name: ListTradesBySymbol :many
-SELECT
-    id, symbol, market, trade_date, trade_type,
-    quantity, price, fee, tax, total_amount, cost_method, note, created_at
-FROM trades
-WHERE symbol = $1 AND market = $2
-ORDER BY trade_date DESC, id DESC
-LIMIT $3 OFFSET $4;
+        builder.Property(t => t.CreatedAt)
+               .HasColumnName("created_at")
+               .HasColumnType("timestamptz");
 
--- name: GetTradesForPnLCalc :many
--- 用於損益計算，只取計算所需欄位
-SELECT
-    id, symbol, trade_type, quantity, price, fee, tax, trade_date, cost_method
-FROM trades
-WHERE symbol = $1 AND market = $2
-ORDER BY trade_date ASC, id ASC;
-```
-
-### Upsert 投資組合快照
-```sql
--- name: UpsertPortfolio :one
-INSERT INTO portfolios (
-    symbol, market, quantity, avg_cost, total_cost, realized_pnl, last_price, updated_at
-) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, NOW()
-)
-ON CONFLICT (symbol, market)
-DO UPDATE SET
-    quantity     = EXCLUDED.quantity,
-    avg_cost     = EXCLUDED.avg_cost,
-    total_cost   = EXCLUDED.total_cost,
-    realized_pnl = portfolios.realized_pnl + EXCLUDED.realized_pnl,
-    last_price   = EXCLUDED.last_price,
-    updated_at   = NOW()
-RETURNING
-    id, symbol, market, quantity, avg_cost, total_cost, realized_pnl, last_price, updated_at;
-```
-
-### 歷史 K 線批次寫入
-```sql
--- name: UpsertPriceHistory :exec
-INSERT INTO price_history (
-    symbol, market, date, open, high, low, close, volume, adj_close, source
-) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
-)
-ON CONFLICT (symbol, market, date) DO UPDATE SET
-    open      = EXCLUDED.open,
-    high      = EXCLUDED.high,
-    low       = EXCLUDED.low,
-    close     = EXCLUDED.close,
-    volume    = EXCLUDED.volume,
-    adj_close = EXCLUDED.adj_close,
-    source    = EXCLUDED.source;
+        builder.HasIndex(t => new { t.Symbol, t.Market })
+               .HasDatabaseName("idx_trades_symbol_market");
+        builder.HasIndex(t => t.TradeDate)
+               .HasDatabaseName("idx_trades_trade_date");
+    }
+}
 ```
 
 ## 索引設計原則
 
 ```sql
--- 常見查詢模式 → 對應索引
 -- 按 symbol 查 trades
 CREATE INDEX idx_trades_symbol_market ON trades (symbol, market);
 
@@ -205,18 +258,18 @@ CREATE INDEX idx_cashflows_category ON cashflows (category, flow_date DESC);
 
 ## 常用 Migration 指令
 ```bash
-# 套用全部 migration
-migrate -path backend/internal/db/migrations \
-        -database "${DATABASE_URL}" up
+# 產生 migration
+dotnet ef migrations add {Name} \
+    --project src/PFM.Infrastructure \
+    --startup-project src/PFM.API
 
-# 回滾一步
-migrate -path backend/internal/db/migrations \
-        -database "${DATABASE_URL}" down 1
+# 套用
+dotnet ef database update \
+    --project src/PFM.Infrastructure \
+    --startup-project src/PFM.API
 
-# 查看目前版本
-migrate -path backend/internal/db/migrations \
-        -database "${DATABASE_URL}" version
-
-# sqlc 產生 Go code
-cd backend && sqlc generate
+# 查看已套用的 migrations
+dotnet ef migrations list \
+    --project src/PFM.Infrastructure \
+    --startup-project src/PFM.API
 ```

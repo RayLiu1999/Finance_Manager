@@ -1,136 +1,158 @@
 ---
-applyTo: "backend/internal/db/**/*.sql"
+applyTo: "src/PFM.Infrastructure/Persistence/**/*.cs"
 ---
 
-# PostgreSQL / sqlc 編碼規範
+# PostgreSQL / EF Core 編碼規範
 
 ## 型別規則（強制）
 
-| 用途 | 型別 | 禁止使用 |
+| 用途 | PostgreSQL 型別 | EF Core Fluent API |
 |---|---|---|
-| 主鍵 | `BIGSERIAL PRIMARY KEY` | INT, SERIAL |
-| 時間戳記 | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | TIMESTAMP |
-| 金額（台幣） | `NUMERIC(15,2)` | FLOAT, DOUBLE |
-| 價格 | `NUMERIC(15,4)` 或 `NUMERIC(12,4)` | FLOAT |
-| 數量/股數 | `NUMERIC(15,4)` | INT（支援零股） |
-| 短字串 | `VARCHAR(N)` | CHAR |
-| 長文字 | `TEXT` | VARCHAR(10000) |
-| 布林 | `BOOLEAN NOT NULL DEFAULT FALSE` | TINYINT |
+| 主鍵 | `BIGSERIAL` | `UseIdentityAlwaysColumn()` |
+| 時間戳記 | `TIMESTAMPTZ` | `HasColumnType("timestamptz")` |
+| 金額（台幣） | `NUMERIC(15,2)` | `HasPrecision(15, 2)` |
+| 價格 | `NUMERIC(15,4)` | `HasPrecision(15, 4)` |
+| 數量/股數 | `NUMERIC(15,4)` | `HasPrecision(15, 4)` |
+| 短字串 | `VARCHAR(N)` | `HasMaxLength(N)` |
+| 長文字 | `TEXT` | `HasColumnType("text")` |
+| 布林 | `BOOLEAN` | `IsRequired()` + default |
 
 ## 命名規則
 
-```sql
--- Table：複數小寫 snake_case
-CREATE TABLE price_history (...)
+```csharp
+// Table：複數小寫 snake_case
+builder.ToTable("price_history");
 
--- Column：單數小寫 snake_case
-trade_date, avg_cost, adj_close
+// Column：單數小寫 snake_case
+builder.Property(t => t.TradeDate).HasColumnName("trade_date");
 
--- Index：idx_{table}_{column(s)}
-CREATE INDEX idx_trades_symbol ON trades (symbol, market);
+// Index：idx_{table}_{column(s)}
+builder.HasIndex(t => new { t.Symbol, t.Market, t.Date })
+       .HasDatabaseName("idx_price_history_symbol_market_date")
+       .IsUnique();
+```
 
--- Unique Index：
-CREATE UNIQUE INDEX idx_price_history_uniq ON price_history (symbol, market, date);
+## Entity Configuration 規範
 
--- Check Constraint（建議命名）
-CONSTRAINT trades_market_check CHECK (market IN ('TW', 'US', 'CRYPTO'))
+每個 Aggregate/Entity 一個獨立的 Configuration 檔案：
+
+```csharp
+// PFM.Infrastructure/Persistence/Configurations/TradeConfiguration.cs
+public class TradeConfiguration : IEntityTypeConfiguration<Trade>
+{
+    public void Configure(EntityTypeBuilder<Trade> builder)
+    {
+        builder.ToTable("trades");
+
+        // PK — BIGSERIAL
+        builder.HasKey(t => t.Id);
+        builder.Property(t => t.Id)
+               .HasColumnName("id")
+               .UseIdentityAlwaysColumn();
+
+        // Value Objects — Owned Entity
+        builder.OwnsOne(t => t.Symbol, s =>
+        {
+            s.Property(x => x.Value)
+             .HasColumnName("symbol")
+             .HasMaxLength(20)
+             .IsRequired();
+        });
+
+        builder.OwnsOne(t => t.Price, p =>
+        {
+            p.Property(x => x.Amount)
+             .HasColumnName("price")
+             .HasPrecision(15, 4)
+             .IsRequired();
+        });
+
+        // Timestamps
+        builder.Property(t => t.CreatedAt)
+               .HasColumnName("created_at")
+               .HasColumnType("timestamptz")
+               .IsRequired();
+
+        // Indexes
+        builder.HasIndex(t => new { t.Symbol, t.Market })
+               .HasDatabaseName("idx_trades_symbol_market");
+        builder.HasIndex(t => t.TradeDate)
+               .HasDatabaseName("idx_trades_trade_date");
+    }
+}
 ```
 
 ## Migration 規範
 
-### Up Migration
-```sql
--- 必須用 IF NOT EXISTS 讓 migration 冪等
-CREATE TABLE IF NOT EXISTS trades (
-    id          BIGSERIAL PRIMARY KEY,
-    symbol      VARCHAR(20) NOT NULL,
-    market      VARCHAR(10) NOT NULL
-                    CHECK (market IN ('TW', 'US', 'CRYPTO')),
-    trade_date  DATE NOT NULL,
-    trade_type  VARCHAR(10) NOT NULL
-                    CHECK (trade_type IN ('BUY', 'SELL')),
-    quantity    NUMERIC(15,4) NOT NULL CHECK (quantity > 0),
-    price       NUMERIC(15,4) NOT NULL CHECK (price > 0),
-    fee         NUMERIC(10,2) NOT NULL DEFAULT 0,
-    tax         NUMERIC(10,2) NOT NULL DEFAULT 0,
-    total_amount NUMERIC(15,2) NOT NULL,
-    cost_method  VARCHAR(10) NOT NULL DEFAULT 'AVG'
-                    CHECK (cost_method IN ('AVG', 'FIFO')),
-    note        TEXT,
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+### 工作流程
+```bash
+# 1. 修改 Entity 或 Configuration
+# 2. 產生 Migration
+dotnet ef migrations add {MigrationName} \
+    --project src/PFM.Infrastructure \
+    --startup-project src/PFM.API
 
--- 每個 table 必須同時建立必要的 index
-CREATE INDEX IF NOT EXISTS idx_trades_symbol_market ON trades (symbol, market);
-CREATE INDEX IF NOT EXISTS idx_trades_date ON trades (trade_date DESC);
+# 3. 套用
+dotnet ef database update \
+    --project src/PFM.Infrastructure \
+    --startup-project src/PFM.API
+
+# 4. 若要回滾
+dotnet ef migrations remove \
+    --project src/PFM.Infrastructure \
+    --startup-project src/PFM.API
 ```
 
-### Down Migration
-```sql
--- 按相反順序 DROP，使用 IF EXISTS
-DROP INDEX IF EXISTS idx_trades_date;
-DROP INDEX IF EXISTS idx_trades_symbol_market;
-DROP TABLE IF EXISTS trades;
+### Migration 命名慣例
+```
+InitSchema          ← 初始建立
+AddPortfolioTable   ← 新增 table
+AddSymbolTypeColumn ← 新增欄位
+AddPriceHistoryIndex ← 新增 index
 ```
 
-## sqlc 查詢規範
+### 產生的 Migration 必須檢查
+- 時間欄位確認為 `timestamptz`（非 `timestamp with time zone` 預設）
+- NUMERIC 精度正確
+- Index 有正確命名
 
-### 命名格式
-```sql
--- name: CreateXxx :one       -- INSERT RETURNING 單筆
--- name: GetXxxByID :one      -- SELECT 單筆
--- name: ListXxxs :many       -- SELECT 多筆
--- name: UpdateXxx :one       -- UPDATE RETURNING
--- name: UpdateXxxField :exec -- UPDATE 無需回傳
--- name: DeleteXxx :exec      -- DELETE
--- name: UpsertXxx :one       -- INSERT ON CONFLICT DO UPDATE
--- name: CountXxxs :one       -- COUNT 查詢
+## DbContext 規範
+
+```csharp
+// PFM.Infrastructure/Persistence/PfmDbContext.cs
+public class PfmDbContext : DbContext
+{
+    public DbSet<Trade> Trades => Set<Trade>();
+    public DbSet<Portfolio> Portfolios => Set<Portfolio>();
+    public DbSet<PriceHistory> PriceHistories => Set<PriceHistory>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        // 自動掃描同 Assembly 的所有 IEntityTypeConfiguration<T>
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(PfmDbContext).Assembly);
+    }
+}
 ```
 
-### 嚴格禁止 SELECT *
-```sql
--- ❌ 禁止
-SELECT * FROM trades WHERE id = $1;
+## Query 規範
 
--- ✅ 明確列出所有需要的欄位
-SELECT
-    id, symbol, market, trade_date, trade_type,
-    quantity, price, fee, tax, total_amount,
-    cost_method, note, created_at
-FROM trades
-WHERE id = $1;
-```
+```csharp
+// ✅ 明確 Include，禁止 lazy loading
+var trades = await _context.Trades
+    .Include(t => t.Portfolio)
+    .Where(t => t.Symbol == symbol)
+    .OrderByDescending(t => t.TradeDate)
+    .AsNoTracking()   // 查詢用 AsNoTracking()
+    .ToListAsync(ct);
 
-### 分頁查詢
-```sql
--- name: ListTrades :many
-SELECT
-    id, symbol, market, trade_date, trade_type,
-    quantity, price, fee, tax, total_amount, note, created_at
-FROM trades
-ORDER BY trade_date DESC, id DESC
-LIMIT $1 OFFSET $2;
+// ✅ 分頁
+var pagedResult = await query
+    .Skip((page - 1) * limit)
+    .Take(limit)
+    .ToListAsync(ct);
 
--- name: CountTrades :one
-SELECT COUNT(*) FROM trades;
-```
-
-### Upsert 範本
-```sql
--- name: UpsertPortfolio :one
-INSERT INTO portfolios (
-    symbol, market, quantity, avg_cost, total_cost, realized_pnl, last_price, updated_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
-ON CONFLICT (symbol, market)
-DO UPDATE SET
-    quantity     = EXCLUDED.quantity,
-    avg_cost     = EXCLUDED.avg_cost,
-    total_cost   = EXCLUDED.total_cost,
-    realized_pnl = portfolios.realized_pnl + EXCLUDED.realized_pnl,
-    last_price   = EXCLUDED.last_price,
-    updated_at   = NOW()
-RETURNING
-    id, symbol, market, quantity, avg_cost, total_cost, realized_pnl, last_price, updated_at;
+// ❌ 禁止 lazy loading（未明確 Include 就存取導覽屬性）
+var portfolio = trade.Portfolio; // 若未 Include，會拋出 NullReferenceException
 ```
 
 ## 重要索引規劃
