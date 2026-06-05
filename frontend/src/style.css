@@ -1,0 +1,161 @@
+/* ============================================================
+   Neo-Brutalist Design System — PFM
+   ============================================================ */
+
+@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=Inter+Tight:wght@400;700;900&display=swap');
+
+:root {
+  --ink:    #0a0a08;
+  --paper:  #f4f0e8;
+  --white:  #ffffff;
+  --yellow: #ffe12a;
+  --red:    #e8251a;
+  --green:  #0d8a3e;
+  --blue:   #1a3ef0;
+  --border: 3px solid var(--ink);
+  --shadow: 6px 6px 0 var(--ink);
+  --shadow-sm: 3px 3px 0 var(--ink);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: "Inter Tight", "PingFang TC", sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  background-image:
+    linear-gradient(rgba(10,10,8,0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(10,10,8,0.055) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+
+.shell {
+  width: min(1440px, calc(100% - 40px));
+  margin: 0 auto;
+  padding: 28px 0 56px;
+}
+
+/* ── PANEL ── */
+.panel { border: var(--border); background: var(--white); box-shadow: var(--shadow); }
+.panel-head {
+  padding: 16px 20px; border-bottom: var(--border); background: var(--paper);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.panel-head h2, .panel-head h3 {
+  margin: 0; font-family: "Bebas Neue", sans-serif;
+  letter-spacing: 0.06em; font-size: 1.6rem; line-height: 1;
+}
+.panel-body { padding: 20px; }
+
+/* ── TAGS ── */
+.tag {
+  font-family: "DM Mono", monospace; font-size: 0.74rem;
+  text-transform: uppercase; letter-spacing: 0.12em;
+  padding: 5px 8px; border: 2px solid var(--ink);
+}
+.tag-yellow { background: var(--yellow); }
+.tag-black  { background: var(--ink); color: var(--yellow); }
+.tag-green  { background: var(--green); color: white; }
+.tag-red    { background: var(--red); color: white; }
+
+/* ── BUTTONS ── */
+.btn {
+  min-height: 46px; padding: 0 18px; border: var(--border);
+  display: inline-flex; align-items: center; gap: 8px;
+  font-weight: 700; font-size: 0.92rem; text-transform: uppercase;
+  letter-spacing: 0.06em; text-decoration: none; cursor: pointer;
+  font-family: "Inter Tight", sans-serif;
+  transition: transform 0.1s, box-shadow 0.1s;
+  box-shadow: var(--shadow);
+}
+.btn:active { transform: translate(3px, 3px); box-shadow: 3px 3px 0 var(--ink); }
+.btn-primary { background: var(--ink); color: var(--yellow); }
+.btn-yellow  { background: var(--yellow); color: var(--ink); }
+.btn-ghost   { background: var(--paper); color: var(--ink); }
+.btn-red     { background: var(--red); color: white; }
+.btn-green   { background: var(--green); color: white; }
+.btn-sm { min-height: 36px; padding: 0 12px; font-size: 0.82rem; box-shadow: var(--shadow-sm); }
+
+/* ── TYPOGRAPHY ── */
+.bebas { font-family: "Bebas Neue", sans-serif; }
+.mono  { font-family: "DM Mono", monospace; }
+.up { color: var(--green); font-weight: 700; }
+.dn { color: var(--red);   font-weight: 700; }
+
+/* ── TABLE ── */
+.tbl-head {
+  display: grid; padding: 10px 20px; border-bottom: 2px solid var(--ink);
+  background: var(--paper); font-family: "DM Mono", monospace; font-size: 0.75rem;
+  text-transform: uppercase; letter-spacing: 0.1em; gap: 10px; align-items: center;
+}
+.tbl-row {
+  display: grid; padding: 14px 20px; border-bottom: 1.5px solid rgba(10,10,8,0.15);
+  font-size: 0.92rem; gap: 10px; align-items: center; transition: background 0.1s;
+}
+.tbl-row:hover { background: rgba(255,225,42,0.12); }
+.tbl-row:last-child { border-bottom: 0; }
+
+/* ── FORM ELEMENTS ── */
+.form-group { display: flex; flex-direction: column; gap: 6px; }
+.form-label {
+  font-family: "DM Mono", monospace; font-size: 0.74rem;
+  text-transform: uppercase; letter-spacing: 0.14em;
+}
+.form-input, .form-select {
+  width: 100%; min-height: 44px; padding: 0 12px; border: var(--border);
+  background: var(--white); font-family: "Inter Tight", sans-serif;
+  font-size: 0.92rem; font-weight: 700; color: var(--ink);
+  outline: none; appearance: none; transition: box-shadow 0.1s;
+}
+.form-input:focus, .form-select:focus { box-shadow: 4px 4px 0 var(--ink); }
+
+/* ── PAGE HEADER ── */
+.page-header {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 24px; margin-bottom: 24px; flex-wrap: wrap;
+}
+.page-title {
+  font-family: "Bebas Neue", sans-serif;
+  font-size: clamp(3rem, 6vw, 6rem);
+  line-height: 0.9; letter-spacing: 0.02em; margin: 0;
+}
+
+/* ── PROGRESS ── */
+.progress-track {
+  height: 16px; border: 2px solid var(--ink);
+  background: rgba(10,10,8,0.08); overflow: hidden;
+}
+.progress-fill {
+  height: 100%; background: var(--yellow);
+  border-right: 2px solid var(--ink); transition: width 0.6s ease;
+}
+.progress-fill.done  { background: var(--green); }
+.progress-fill.alert { background: var(--red); }
+
+/* ── FOOTNOTE ── */
+.footnote {
+  margin-top: 24px; border: var(--border); background: var(--yellow);
+  padding: 16px 22px; font-size: 0.95rem; line-height: 1.7;
+  box-shadow: var(--shadow); display: flex; justify-content: space-between;
+  gap: 16px; align-items: center;
+}
+.footnote a { color: var(--ink); font-weight: 700; }
+
+/* ── TICKER ── */
+.ticker {
+  overflow: hidden; white-space: nowrap; border: var(--border);
+  background: var(--ink); color: var(--yellow); padding: 12px 0;
+  margin-bottom: 24px; box-shadow: var(--shadow);
+  font-family: "DM Mono", monospace; font-size: 0.88rem; letter-spacing: 0.1em;
+}
+.ticker-inner { display: inline-block; animation: ticker 28s linear infinite; }
+.ticker-inner span { margin-right: 60px; }
+@keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+
+/* ── RESPONSIVE ── */
+@media (max-width: 760px) {
+  .shell { width: min(100%, calc(100% - 20px)); padding: 16px 0 36px; }
+  .footnote { flex-direction: column; align-items: flex-start; }
+}
